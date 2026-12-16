@@ -9,11 +9,11 @@ export const metadata: Metadata = {
 const RULES: [string, string[]][] = [
   ["Play", [
     "There is one decree every day.",
-    "Post a meme and pick a side: Obey or Rebel.",
-    "Upvote memes you like. You cannot upvote your own.",
+    "Post a meme and pick a side: Obey or Rebel. Add a cartoon, your own photo, or just words.",
+    "Upvote memes you like, in the feed or on a meme's own page. You cannot upvote your own.",
   ]],
   ["The ruler", [
-    "The most upvoted meme of the week makes its author the ruler.",
+    "The most upvoted meme of the week makes its author the ruler. Race for the throne shows who leads.",
     "The ruler can write tomorrow's decree, once each day.",
     "If there is no decree from a ruler, the palace picks one.",
   ]],

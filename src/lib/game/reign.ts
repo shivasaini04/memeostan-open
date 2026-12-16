@@ -6,6 +6,8 @@ import { gameDb, isDuplicate, type MemeDoc, type ReignDoc } from "./db";
 import { DAY_MS, now, weekStart } from "./time";
 
 const WEEK_MS = 7 * DAY_MS;
+/** How the crown is decided: most votes, earliest on a tie. */
+export const CROWN_ORDER = { crownVotes: -1, createdAt: 1, _id: 1 } as const;
 
 export function revoltVotes(): number {
   const n = Number(process.env.MEMEOSTAN_REVOLT_VOTES);
@@ -33,7 +35,7 @@ async function latest(week: number): Promise<ReignDoc> {
     // Week rollover: last week's most upvoted meme takes the throne.
     const winner = await memes.findOne(
       { week: week - WEEK_MS, crownVotes: { $gte: 1 } },
-      { sort: { crownVotes: -1, createdAt: 1, _id: 1 } },
+      { sort: CROWN_ORDER },
     );
     await take(week, 0, {
       rulerUid: winner?.uid ?? null,

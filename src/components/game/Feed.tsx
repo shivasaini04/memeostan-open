@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { GameState, MemeView } from "@/lib/game/types";
-import { postJson } from "./client";
+import { decreeLabel, postJson } from "./client";
 
 function ago(ms: number) {
   const m = Math.floor(ms / 60_000);
@@ -12,7 +12,7 @@ function ago(ms: number) {
   return `${Math.floor(m / 1440)}d ago`;
 }
 
-function Meme({ meme, now, reign, onState }: { meme: MemeView; now: number; reign: GameState["reign"]; onState: (s: GameState) => void }) {
+function Meme({ meme, now, today, onState }: { meme: MemeView; now: number; today: string; onState: (s: GameState) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -31,15 +31,11 @@ function Meme({ meme, now, reign, onState }: { meme: MemeView; now: number; reig
   const count = `${meme.upvotes} ${meme.upvotes === 1 ? "upvote" : "upvotes"}`;
   const label = meme.mine ? `Your meme, ${count}` : meme.voted ? `You upvoted, ${count}` : `Upvote, ${count}`;
 
-  // Matches what the engine counts: rebel, posted during this reign, not the ruler's own.
-  // An elected reign is recorded on first read but covers its whole week.
-  const since = reign?.via === "election" ? reign.endsAt - 7 * 86_400_000 : (reign?.startedAt ?? 0);
-  const weakens =
-    !!reign && meme.side === "REBEL" && !meme.official && meme.createdAt >= since &&
-    meme.author !== reign.rulerName && !meme.mine && !meme.voted;
+  const weakens = meme.weakens && !meme.mine && !meme.voted;
+  const { label: decree, old } = decreeLabel(meme, today, now);
 
   return (
-    <li className="card">
+    <li className={old ? "card old" : "card"}>
       <p className="meta">
         <span>
           <strong>{meme.mine ? `${meme.author} (you)` : meme.author}</strong>
@@ -47,12 +43,12 @@ function Meme({ meme, now, reign, onState }: { meme: MemeView; now: number; reig
         </span>
         <a href={`/m/${meme.id}`}>{ago(now - meme.createdAt)}</a>
       </p>
-      <p className="caption">{meme.caption}</p>
+      <p className={meme.imageUrl ? "caption" : `caption words ${meme.side === "REBEL" ? "red" : "green"}`}>{meme.caption}</p>
       {meme.imageUrl && (
         // eslint-disable-next-line @next/next/no-img-element
         <img className="picture" src={meme.imageUrl} alt={`Meme by ${meme.author}`} loading="lazy" />
       )}
-      <p className="small">Decree: {meme.law}</p>
+      <p className="small">{decree}: {meme.law}</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="row spread">
         <span className={`tag ${meme.side === "REBEL" ? "red" : "green"}`}>{meme.side}</span>
@@ -72,7 +68,7 @@ function Meme({ meme, now, reign, onState }: { meme: MemeView; now: number; reig
   );
 }
 
-export default function Feed({ memes, now, reign, onState }: { memes: MemeView[]; now: number; reign: GameState["reign"]; onState: (s: GameState) => void }) {
+export default function Feed({ memes, now, today, onState }: { memes: MemeView[]; now: number; today: string; onState: (s: GameState) => void }) {
   return (
     <section className="column" aria-labelledby="feed-title">
       <h2 id="feed-title" className="feed-title">Fresh memes</h2>
@@ -82,7 +78,7 @@ export default function Feed({ memes, now, reign, onState }: { memes: MemeView[]
         </div>
       ) : (
         <ul className="column feed">
-          {memes.map(m => <Meme key={m.id} meme={m} now={now} reign={reign} onState={onState} />)}
+          {memes.map(m => <Meme key={m.id} meme={m} now={now} today={today} onState={onState} />)}
         </ul>
       )}
     </section>

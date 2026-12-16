@@ -1,19 +1,25 @@
 // /m/[id] — what a shared link opens: the meme, its side, and the way in.
 
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { cache } from "react";
+import { decreeLabel } from "@/components/game/client";
 import { getMeme, getState } from "@/lib/game/store";
 import { SITE_URL, clamp } from "../share";
 import styles from "./share.module.css";
+import Upvote from "./Upvote";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ id: string }> };
 
-const loadMeme = cache(async (id: string) => getMeme(id));
-const loadReign = cache(async () => (await getState(null)).reign);
+const loadMeme = cache(async (id: string) => {
+  const uid = (await cookies()).get("mm_uid")?.value;
+  return getMeme(id, uid && /^[a-f0-9]{32}$/.test(uid) ? uid : null);
+});
+const loadState = cache(async () => getState(null));
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
@@ -21,7 +27,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!meme) return { title: "No such meme · Memeostan", robots: { index: false } };
 
   const title = `${meme.side === "REBEL" ? "Rebel" : "Loyal"}: “${clamp(meme.caption, 60)}”`;
-  const call = (await loadReign()) ? "Overthrow the ruler" : "Take the throne";
+  const call = (await loadState()).reign ? "Overthrow the ruler" : "Take the throne";
   const description = `${meme.author} answered the decree: “${clamp(meme.law, 120)}” Obey or rebel? ${call}.`;
   const url = `/m/${encodeURIComponent(id)}`;
 
@@ -40,7 +46,8 @@ export default async function SharePage({ params }: Props) {
   const meme = await loadMeme(id);
   if (!meme) notFound();
 
-  const reign = await loadReign();
+  const { reign, law, now } = await loadState();
+  const { label: decree, old } = decreeLabel(meme, law.text, now);
   const rebel = meme.side === "REBEL";
 
   return (
@@ -53,23 +60,21 @@ export default async function SharePage({ params }: Props) {
       </header>
 
       <main className={`page column ${styles.page}`}>
-        <article className="card">
+        <article className={old ? "card old" : "card"}>
           <p className="small">
             <strong>{meme.author}</strong>
             {meme.official && <span className="official">official</span>}
           </p>
-          <h1 className={styles.caption}>{meme.caption}</h1>
+          <h1 className={meme.imageUrl ? styles.caption : `words ${rebel ? "red" : "green"}`}>{meme.caption}</h1>
           {meme.imageUrl && (
             // eslint-disable-next-line @next/next/no-img-element
             <img className="picture" src={meme.imageUrl} alt={meme.caption} />
           )}
-          <p className="small">The decree: {meme.law}</p>
+          <p className="small">{decree}: {meme.law}</p>
           <div className="row spread">
             <span className={`tag ${rebel ? "red" : "green"} ${styles.side}`}>{meme.side}</span>
-            <strong>
-              {meme.upvotes} {meme.upvotes === 1 ? "upvote" : "upvotes"}
-            </strong>
           </div>
+          <Upvote meme={meme} />
         </article>
 
         <section className="card purple">
@@ -79,7 +84,7 @@ export default async function SharePage({ params }: Props) {
               : "The throne is empty. The most upvoted meme this week takes it."}
           </p>
           <a className={`btn yellow ${styles.button}`} href="/">
-            {reign ? "Overthrow the ruler" : "Take the throne"}
+            Post your own
           </a>
           <p className="small">No sign-up. Post in ten seconds.</p>
         </section>

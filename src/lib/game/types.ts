@@ -29,6 +29,7 @@ export interface MemeView {
   official: boolean; // a starter character, not a real player
   mine: boolean;
   voted: boolean;
+  weakens: boolean; // an upvote on it pulls the current ruler down
 }
 
 export interface GameState {
@@ -43,6 +44,7 @@ export interface GameState {
   sides: { loyal: number; rebel: number; needed: number };
   news: string[]; // up to 3 headlines of real events, latest first
   memes: MemeView[]; // newest first, max 50
+  race: { id: string; author: string; caption: string; votes: number }[]; // this week's top 3 for the crown
 }
 
 // HTTP API (JSON). Errors: { error: string } with 4xx. Writes return the fresh GameState.

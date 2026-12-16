@@ -37,7 +37,8 @@ function TugOfWar({ state }: { state: GameState }) {
       <p className="small">
         {state.reign
           ? `${more} more rebel ${more === 1 ? "upvote" : "upvotes"} and ${state.me?.isRuler ? "you fall" : "the ruler falls"}.`
-          : "Today’s two sides."}
+          : "Today’s two sides."}{" "}
+        Official memes don’t count.
       </p>
     </div>
   );

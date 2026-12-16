@@ -9,7 +9,7 @@ import { crown, createPost, recordShare, seed, decree, deleteMeme, upvote } from
 import { palaceLaw, parseDecree, PREPARED } from "./laws";
 import { getMeme, getMemeImage, getState } from "./store";
 import { hasSlur, isAbusive } from "./words";
-import { shareText } from "../../components/game/client";
+import { decreeLabel, shareText } from "../../components/game/client";
 import { GET as gameRoute } from "../../app/api/game/route";
 import { dailyStats } from "./stats";
 import { DAY_MS, setClock } from "./time";
@@ -387,6 +387,52 @@ describe("today in memeostan", () => {
     await vote(2, meme.id);
     t = MONDAY + WEEK + 3 * 3_600_000;
     expect((await getState(null)).news[0]).toBe(`${meme.author} won the throne by election.`);
+  });
+});
+
+describe("race and share page", () => {
+  it("lists this week's top 3 by crown votes, official memes never", async () => {
+    const { meme: official } = await seed("Royal Goat", { caption: "official", side: "loyal" });
+    const memes = [];
+    for (const n of [1, 2, 3, 4]) {
+      t += 1000;
+      memes.push(await post(n));
+    }
+    await vote(9, official.id);
+    expect((await getState(null)).race).toEqual([]);
+    for (const [voter, meme] of [[5, 3], [6, 3], [7, 1], [8, 0], [9, 2]]) await vote(voter, memes[meme].id);
+    expect((await getState(null)).race.map((m) => [m.id, m.votes])).toEqual([[memes[3].id, 2], [memes[0].id, 1], [memes[1].id, 1]]);
+    t += WEEK;
+    expect((await getState(null)).race).toEqual([]);
+  });
+
+  it("knows the viewer's vote and whether an upvote weakens the ruler", async () => {
+    await crown(uid(1));
+    const rebel = await post(2, "no", "rebel");
+    const loyal = await post(3);
+    const own = await post(1, "mine", "rebel");
+    expect(await getMeme(rebel.id, uid(4))).toMatchObject({ voted: false, mine: false, weakens: true });
+    expect((await getMeme(loyal.id))!.weakens).toBe(false);
+    expect((await getMeme(own.id))!.weakens).toBe(false);
+    await vote(4, rebel.id);
+    expect(await getMeme(rebel.id, uid(4))).toMatchObject({ voted: true, upvotes: 1 });
+    expect((await getMeme(rebel.id, uid(2)))!.mine).toBe(true);
+    t += WEEK;
+    expect((await getMeme(rebel.id))!.weakens).toBe(false);
+  });
+
+  it("labels memes from earlier decrees", async () => {
+    const meme = await post(1);
+    const label = async () => {
+      const { law, now } = await getState(null);
+      return decreeLabel(meme, law.text, now).label;
+    };
+    expect(await label()).toBe("Decree");
+    expect(decreeLabel(meme, "Something else.", t).label).toBe("Earlier decree");
+    t += DAY_MS;
+    expect(await label()).toBe("Yesterday’s decree");
+    t += DAY_MS;
+    expect(await label()).toBe("Earlier decree");
   });
 });
 

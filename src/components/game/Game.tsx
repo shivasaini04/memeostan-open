@@ -5,6 +5,7 @@ import type { GameState, MemeView } from "@/lib/game/types";
 import { api } from "./client";
 import RulerCard from "./RulerCard";
 import NewsCard from "./NewsCard";
+import RaceCard from "./RaceCard";
 import LawCard from "./LawCard";
 import DecreeForm from "./DecreeForm";
 import PostBox from "./PostBox";
@@ -106,9 +107,10 @@ export default function Game({ initial }: { initial: GameState | null }) {
                   }}
                 />
                 {verdict && <VerdictCard key={verdict.id} meme={verdict} />}
+                <RaceCard race={state.race} now={now} />
                 <NewsCard news={state.news} />
               </div>
-              <Feed memes={state.memes} now={now} reign={state.reign} onState={apply} />
+              <Feed memes={state.memes} now={now} today={state.law.text} onState={apply} />
             </div>
           </>
         )}

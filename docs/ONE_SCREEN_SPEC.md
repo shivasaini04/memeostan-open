@@ -24,6 +24,8 @@ Contract: `src/lib/game/types.ts`.
 Top to bottom: one-line header; ruler card (name, flag meme, days left, Loyalists vs Rebels bar with how many more rebel upvotes topple the ruler); "Today in Memeostan" (the three latest real events: a ruler taking the throne or falling, today's and tomorrow's decree, rebels one upvote from winning; derived from reigns and decrees, no counts, no official memes); TODAY'S DECREE big, countdown to the next; post box (caption, add picture, Obey, Rebel); side card after posting with Share; meme feed with upvote. Ruler additionally sees "Decree for tomorrow". Empty throne: "The throne is empty. Most upvoted meme this week takes it."
 One card style, two fonts, readable body text, targets >=44px, no ticker, stickers or boot screen.
 
+Post box pictures: one of the cartoons in `public/stickers/` (attached in the browser like any photo), the player's own photo, or none (words get a bold card). "Race for the throne" sits under the post box: top 3 non-official memes of the week by crown votes, hidden without votes. Memes from an earlier decree are labelled "Yesterday's decree" or "Earlier decree" and drawn quieter. Under the bar: "Official memes don't count."
+
 ## Share
-/m/[id]: server-rendered, the meme, side stamp, decree, "Overthrow the ruler" button to /. Open Graph + X card with 1200x630 image. Home has its own preview image showing today's decree.
+/m/[id]: server-rendered, the meme, side stamp, decree, upvote button (same rules), "Post your own", "Overthrow the ruler" button to /. Open Graph + X card with 1200x630 image. Home has its own preview image showing today's decree.
 Share text: "Memeostan decreed: “<decree>” I obeyed. <url>" / "... I refused. <url>"

@@ -4,10 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import type { GameState, MemeView } from "@/lib/game/types";
 import { api, shrinkImage } from "./client";
 
+// The cartoon characters in public/stickers.
+const STICKERS = ["potato", "naps", "goat", "pigeon", "police"];
+
 export default function PostBox({ onPosted }: { onPosted: (s: GameState, m: MemeView) => void }) {
   const [caption, setCaption] = useState("");
   const [image, setImage] = useState<Blob | null>(null);
   const [preview, setPreview] = useState("");
+  const [sticker, setSticker] = useState("");
   const [shrinking, setShrinking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -24,6 +28,7 @@ export default function PostBox({ onPosted }: { onPosted: (s: GameState, m: Meme
   function clearImage() {
     pick.current++;
     setImage(null);
+    setSticker("");
     setShrinking(false);
     if (file.current) file.current.value = "";
   }
@@ -32,6 +37,7 @@ export default function PostBox({ onPosted }: { onPosted: (s: GameState, m: Meme
     if (!chosen) return;
     const id = ++pick.current;
     setImage(null);
+    setSticker("");
     setError("");
     setShrinking(true);
     try {
@@ -41,6 +47,30 @@ export default function PostBox({ onPosted }: { onPosted: (s: GameState, m: Meme
       if (id === pick.current) {
         clearImage();
         setError((err as Error).message);
+      }
+    } finally {
+      if (id === pick.current) setShrinking(false);
+    }
+  }
+
+  // A sticker is attached like any photo; tapping it again takes it off.
+  async function chooseSticker(name: string) {
+    const again = sticker === name;
+    clearImage();
+    setError("");
+    if (again) return;
+    const id = pick.current;
+    setSticker(name);
+    setShrinking(true);
+    try {
+      const res = await fetch(`/stickers/${name}.jpg`);
+      if (!res.ok) throw new Error();
+      const blob = await res.blob();
+      if (id === pick.current) setImage(blob);
+    } catch {
+      if (id === pick.current) {
+        setSticker("");
+        setError("That picture did not load. Try again.");
       }
     } finally {
       if (id === pick.current) setShrinking(false);
@@ -78,27 +108,30 @@ export default function PostBox({ onPosted }: { onPosted: (s: GameState, m: Meme
           value={caption}
           onChange={e => setCaption(e.target.value)}
           maxLength={200}
-          rows={3}
+          rows={2}
           placeholder="Answer the decree. Or don’t."
         />
       </label>
-      <p className="small count">{caption.length}/200</p>
-      {preview && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img className="preview" src={preview} alt="Picture you are about to post" />
-      )}
-      <input ref={file} type="file" accept="image/*" hidden onChange={e => void choose(e.target.files?.[0])} />
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="row">
-        {image ? (
-          <button type="button" className="btn plain" onClick={clearImage}>Remove picture</button>
-        ) : (
-          <button type="button" className="btn plain" disabled={shrinking} onClick={() => file.current?.click()}>
-            {shrinking ? "Shrinking…" : "Add picture"}
+      {caption.length > 150 && <p className="small count">{caption.length}/200</p>}
+      <div className="stickers" role="group" aria-label="Add a picture (optional)">
+        {STICKERS.map(name => (
+          <button key={name} type="button" aria-pressed={sticker === name} aria-label={`${name} sticker`} onClick={() => void chooseSticker(name)}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`/stickers/${name}.jpg`} alt="" />
           </button>
-        )}
+        ))}
+        <button type="button" onClick={() => file.current?.click()}>+ Photo</button>
       </div>
-      <p className="small" role="status">{busy ? "Posting…" : "Post your meme: pick a side."}</p>
+      <input ref={file} type="file" accept="image/*" hidden onChange={e => void choose(e.target.files?.[0])} />
+      {preview && (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img className="preview" src={preview} alt="Picture you are about to post" />
+          <button type="button" className="btn plain" onClick={clearImage}>Remove picture</button>
+        </>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+      <p className="small" role="status">{busy ? "Posting…" : shrinking ? "Getting the picture…" : ""}</p>
       <div className="row">
         <button className="btn grow loyal" value="loyal" disabled={busy || shrinking}>Obey</button>
         <button className="btn grow" value="rebel" disabled={busy || shrinking}>Rebel</button>

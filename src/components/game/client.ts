@@ -1,3 +1,4 @@
+import { DAY_MS, dayOf } from "@/lib/game/time";
 import type { GameState, MemeView } from "@/lib/game/types";
 
 export class ApiError extends Error {}
@@ -55,6 +56,13 @@ export async function shrinkImage(file: File): Promise<Blob> {
     bitmap.close();
   }
   throw new ApiError("That picture is too big even after shrinking. Try another one.");
+}
+
+/** "Decree" only for today's; anything older says so. */
+export function decreeLabel(meme: MemeView, today: string, now: number): { label: string; old: boolean } {
+  const day = dayOf(meme.createdAt);
+  if (day === dayOf(now) && meme.law === today) return { label: "Decree", old: false };
+  return { label: day === dayOf(now - DAY_MS) ? "Yesterday’s decree" : "Earlier decree", old: true };
 }
 
 export function shareText(meme: MemeView): string {

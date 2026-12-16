@@ -1,15 +1,15 @@
 // Reads. Writes live in actions.ts.
 
-import { gameDb, type LawDoc, type MemeDoc } from "./db";
+import { gameDb, type LawDoc, type MemeDoc, type ReignDoc } from "./db";
 import { palaceLaw } from "./laws";
 import { headlines } from "./news";
-import { currentReign, revoltVotes, tally } from "./reign";
-import { DAY_MS, dayOf, nextMidnight, now } from "./time";
+import { CROWN_ORDER, currentReign, revoltVotes, tally } from "./reign";
+import { DAY_MS, dayOf, nextMidnight, now, weekStart } from "./time";
 import type { GameState, Law, MemeView } from "./types";
 
 const fromDoc = ({ _id, text, by }: LawDoc): Law => ({ day: _id, text: text!, by });
 
-const view = (m: MemeDoc, uid: string | null, voted: boolean): MemeView => ({
+const view = (m: MemeDoc, uid: string | null, voted: boolean, reign: ReignDoc | null): MemeView => ({
   id: m._id,
   author: m.author,
   caption: m.caption,
@@ -21,6 +21,8 @@ const view = (m: MemeDoc, uid: string | null, voted: boolean): MemeView => ({
   official: !!m.official,
   mine: m.uid === uid,
   voted,
+  // The same memes the tug-of-war counts.
+  weakens: !!reign && m.verdict === "GUILTY" && !m.official && m.reignId === reign._id && m.uid !== reign.rulerUid,
 });
 
 const isMemeId = (id: unknown): id is string => typeof id === "string" && /^[a-f0-9]{24}$/.test(id);
@@ -30,11 +32,13 @@ export async function getState(uid: string | null): Promise<GameState> {
   const t = now();
   const today = dayOf(t);
   const tomorrow = dayOf(t + DAY_MS);
-  const [{ reign, loyal, rebel }, decrees, player, memes] = await Promise.all([
+  const [{ reign, loyal, rebel }, decrees, player, memes, race] = await Promise.all([
     currentReign(),
     db.laws.find({ _id: { $in: [today, tomorrow] }, text: { $exists: true } }).toArray(),
     uid ? db.players.findOne({ _id: uid }) : null,
     db.memes.find().sort({ createdAt: -1, _id: -1 }).limit(50).toArray(),
+    // Official memes never gain crown votes.
+    db.memes.find({ week: weekStart(t), crownVotes: { $gte: 1 } }).sort(CROWN_ORDER).limit(3).toArray(),
   ]);
   const votes = uid
     ? await db.votes.find({ uid, memeId: { $in: memes.map((m) => m._id) } }).toArray()
@@ -75,14 +79,18 @@ export async function getState(uid: string | null): Promise<GameState> {
     nextLaw: tomorrows ? fromDoc(tomorrows) : null,
     sides: { ...sides, needed: revoltVotes() },
     news,
-    memes: memes.map((m) => view(m, uid, voted.has(m._id))),
+    memes: memes.map((m) => view(m, uid, voted.has(m._id), reign)),
+    race: race.map((m) => ({ id: m._id, author: m.author, caption: m.caption, votes: m.crownVotes })),
   };
 }
 
-export async function getMeme(id: string): Promise<MemeView | null> {
+export async function getMeme(id: string, uid: string | null = null): Promise<MemeView | null> {
   if (!isMemeId(id)) return null;
-  const meme = await (await gameDb()).memes.findOne({ _id: id });
-  return meme ? view(meme, null, false) : null;
+  const db = await gameDb();
+  const meme = await db.memes.findOne({ _id: id });
+  if (!meme) return null;
+  const voted = !!uid && !!(await db.votes.findOne({ memeId: id, uid }));
+  return view(meme, uid, voted, (await currentReign()).reign);
 }
 
 export async function getMemeImage(id: string): Promise<{ data: Buffer; type: string } | null> {

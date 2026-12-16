@@ -137,7 +137,7 @@ export async function createPost(uid: string, ip: string, input: PostInput) {
   ]);
   await record("post", uid);
   const state = await getState(uid);
-  return { state, meme: state.memes.find((m) => m.id === id) ?? { ...(await getMeme(id))!, mine: true } };
+  return { state, meme: state.memes.find((m) => m.id === id) ?? (await getMeme(id, uid))! };
 }
 
 /** A starter meme under a character name. No cookie can ever hold this uid. */
