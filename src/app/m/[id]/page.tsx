@@ -1,4 +1,4 @@
-// /m/[id] — what a shared link opens: the meme, its verdict, and the way in.
+// /m/[id] — what a shared link opens: the meme, its side, and the way in.
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -20,10 +20,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const meme = await loadMeme(id);
   if (!meme) return { title: "No such meme · Memeostan", robots: { index: false } };
 
-  const verdict = meme.verdict === "GUILTY" ? "Guilty" : "Complied";
-  const title = `${verdict}: “${clamp(meme.caption, 60)}”`;
+  const title = `${meme.side === "REBEL" ? "Rebel" : "Loyal"}: “${clamp(meme.caption, 60)}”`;
   const call = (await loadReign()) ? "Overthrow the ruler" : "Take the throne";
-  const description = `${meme.author} posted under the law: ${clamp(meme.law, 100)} Think you can rule better? ${call}.`;
+  const description = `${meme.author} answered the decree: “${clamp(meme.law, 120)}” Obey or rebel? ${call}.`;
   const url = `/m/${encodeURIComponent(id)}`;
 
   return {
@@ -42,7 +41,7 @@ export default async function SharePage({ params }: Props) {
   if (!meme) notFound();
 
   const reign = await loadReign();
-  const guilty = meme.verdict === "GUILTY";
+  const rebel = meme.side === "REBEL";
 
   return (
     <>
@@ -64,9 +63,9 @@ export default async function SharePage({ params }: Props) {
             // eslint-disable-next-line @next/next/no-img-element
             <img className="picture" src={meme.imageUrl} alt={meme.caption} />
           )}
-          <p className="small">The law it was judged under: {meme.law}</p>
+          <p className="small">The decree: {meme.law}</p>
           <div className="row spread">
-            <span className={`tag ${guilty ? "red" : "green"} ${styles.verdict}`}>{meme.verdict}</span>
+            <span className={`tag ${rebel ? "red" : "green"} ${styles.side}`}>{meme.side}</span>
             <strong>
               {meme.upvotes} {meme.upvotes === 1 ? "upvote" : "upvotes"}
             </strong>
@@ -76,7 +75,7 @@ export default async function SharePage({ params }: Props) {
         <section className="card purple">
           <p>
             {reign
-              ? `${reign.rulerName} rules Memeostan and makes the laws. The best meme takes the throne.`
+              ? `${reign.rulerName} rules Memeostan and makes the decrees. The best meme takes the throne.`
               : "The throne is empty. The most upvoted meme this week takes it."}
           </p>
           <a className={`btn yellow ${styles.button}`} href="/">

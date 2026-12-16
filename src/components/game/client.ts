@@ -57,19 +57,9 @@ export async function shrinkImage(file: File): Promise<Blob> {
   throw new ApiError("That picture is too big even after shrinking. Try another one.");
 }
 
-function crime({ lawKind, lawValue }: MemeView): string {
-  switch (lawKind) {
-    case "ban_word": return `say “${lawValue}”`;
-    case "require_word": return `post without saying “${lawValue}”`;
-    case "max_words": return `use more than ${lawValue} ${lawValue === "1" ? "word" : "words"}`;
-    case "no_letter": return `use the letter “${lawValue.toUpperCase()}”`;
-  }
-}
-
 export function shareText(meme: MemeView): string {
-  if (meme.verdict === "COMPLIED") return "I obeyed the law of Memeostan.";
-  const today = new Date(meme.createdAt).toISOString().slice(0, 10) === new Date().toISOString().slice(0, 10) ? "Today it is" : "It was";
-  return `${today} illegal to ${crime(meme)}. I was arrested.`;
+  const end = meme.side === "REBEL" ? "I refused." : "I obeyed.";
+  return `Memeostan decreed: “${meme.law}” ${end}`;
 }
 
 export async function share(meme: MemeView) {

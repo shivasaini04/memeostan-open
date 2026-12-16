@@ -8,27 +8,25 @@ export const metadata: Metadata = {
 
 const RULES: [string, string[]][] = [
   ["Play", [
-    "There is one law every day.",
-    "Post a meme. The police read the words you type, not the picture.",
-    "You are stamped COMPLIED or GUILTY. Breaking the law is allowed, and fun.",
+    "There is one decree every day.",
+    "Post a meme and pick a side: Obey or Rebel.",
     "Upvote memes you like. You cannot upvote your own.",
   ]],
   ["The ruler", [
     "The most upvoted meme of the week makes its author the ruler.",
-    "A new week starts Monday, 5:30 AM India time (00:00 UTC).",
-    "The ruler can set tomorrow's law, once each day.",
-    "If the ruler sets none, the palace picks one.",
+    "The ruler can write tomorrow's decree, once each day.",
+    "If there is no decree from a ruler, the palace picks one.",
   ]],
-  ["Revolution", [
-    "Upvotes on GUILTY memes weaken the ruler.",
-    "When the throne meter hits zero, the ruler falls.",
-    "The rebel with the top guilty meme rules until the week ends.",
+  ["Loyalists vs Rebels", [
+    "Upvotes on loyal memes protect the ruler. Upvotes on rebel memes pull the ruler down.",
+    "When rebels lead by enough, the ruler falls. The bar shows how many more are needed.",
+    "The rebel with the top meme rules until the week ends.",
   ]],
   ["Good to know", [
     "No sign-up. This browser remembers you; clearing cookies makes you a new player.",
-    "A new law starts every day at 5:30 AM India time (00:00 UTC).",
+    "A new day starts at 5:30 AM India time (00:00 UTC). A new week starts on Monday.",
     "You can post 5 memes every 10 minutes. No slurs.",
-    "Memes marked OFFICIAL are from the game and can never take the throne.",
+    "Memes marked OFFICIAL are from the game. They do not count in the bar and never take the throne.",
   ]],
 ];
 

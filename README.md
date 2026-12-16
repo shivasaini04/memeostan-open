@@ -8,11 +8,11 @@
 
 ## How it works
 
-- **One law a day.** "Every meme must mention potato." "The letter E is banned."
-- **Post a meme.** The police read your caption and stamp it `COMPLIED` or `GUILTY`. Both can be shared.
+- **One decree a day.** "Everyone must praise the Royal Goat."
+- **Post a meme and pick a side.** Obey or rebel: it is stamped `LOYAL` or `REBEL`.
 - **The crown.** The most upvoted meme of the week makes its author ruler, and that meme becomes the flag.
-- **The ruler decrees** tomorrow's law. Without a ruler, the palace picks one from a prepared list.
-- **Revolution.** Upvotes on guilty memes weaken the ruler. At zero, the throne falls.
+- **The ruler writes** tomorrow's decree. Without one, the palace picks from a prepared list.
+- **Loyalists vs Rebels.** Upvotes pull the bar. When rebels lead by enough, the ruler falls.
 
 No passwords, emails or coins. A random cookie remembers your browser.
 No AI model is called at runtime.
@@ -34,7 +34,7 @@ npm run dev                     # http://localhost:3000
 | `MEMEOSTAN_PUBLIC_URL` | Public address, for share links and the same-origin check |
 | `ADMIN_KEY` | Enables the admin API; leave empty to disable it |
 | `MEMEOSTAN_IP_SALT` | Random secret for hashing visitor IPs |
-| `MEMEOSTAN_REVOLT_VOTES` | Upvotes needed to overthrow the ruler (default 10) |
+| `MEMEOSTAN_REVOLT_VOTES` | Rebel lead in upvotes that overthrows the ruler (default 3) |
 
 ## Admin
 
@@ -46,7 +46,7 @@ npm run dev                     # http://localhost:3000
 | `{"op":"delete","memeId":"…"}` | Removes a meme and its votes |
 | `{"op":"stats"}` | Visitors, posters, returning posters and shares per day |
 
-`{"op":"seed"}` (multipart: `name`, `caption`, `image`) posts a meme from an "official" character.
+`{"op":"seed"}` (multipart: `name`, `caption`, `image`, optional `side`: `loyal` or `rebel`) posts a meme from an "official" character.
 Official memes are labelled and can never win the crown.
 
 ## Code
@@ -55,7 +55,7 @@ Official memes are labelled and can never win the crown.
 | --- | --- |
 | `src/app/page.tsx`, `src/components/game/` | The one screen |
 | `src/app/m/[id]/` | Share page and preview card for each meme |
-| `src/lib/game/` | Laws, police, crown, revolution, limits and storage |
+| `src/lib/game/` | Decrees, sides, crown, revolution, limits and storage |
 | `src/app/api/` | JSON API |
 
 Days and weeks are UTC. The full rules are in [docs/ONE_SCREEN_SPEC.md](docs/ONE_SCREEN_SPEC.md).

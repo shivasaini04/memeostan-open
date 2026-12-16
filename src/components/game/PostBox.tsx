@@ -49,11 +49,14 @@ export default function PostBox({ onPosted }: { onPosted: (s: GameState, m: Meme
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!caption.trim()) return setError("Write a caption first. The police need something to read.");
+    const side = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value;
+    if (!side) return;
+    if (!caption.trim()) return setError("Write a caption first.");
     setBusy(true);
     setError("");
     const form = new FormData();
     form.set("caption", caption.trim());
+    form.set("side", side);
     if (image) form.set("image", image, "meme.jpg");
     try {
       const { state, meme } = await api<{ state: GameState; meme: MemeView }>("/api/game/post", { method: "POST", body: form });
@@ -76,7 +79,7 @@ export default function PostBox({ onPosted }: { onPosted: (s: GameState, m: Meme
           onChange={e => setCaption(e.target.value)}
           maxLength={200}
           rows={3}
-          placeholder="Say something. Risk arrest."
+          placeholder="Answer the decree. Or don’t."
         />
       </label>
       <p className="small count">{caption.length}/200</p>
@@ -94,7 +97,11 @@ export default function PostBox({ onPosted }: { onPosted: (s: GameState, m: Meme
             {shrinking ? "Shrinking…" : "Add picture"}
           </button>
         )}
-        <button className="btn grow" disabled={busy || shrinking}>{busy ? "Posting…" : "Post"}</button>
+      </div>
+      <p className="small" role="status">{busy ? "Posting…" : "Post your meme: pick a side."}</p>
+      <div className="row">
+        <button className="btn grow loyal" value="loyal" disabled={busy || shrinking}>Obey</button>
+        <button className="btn grow" value="rebel" disabled={busy || shrinking}>Rebel</button>
       </div>
     </form>
   );

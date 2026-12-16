@@ -60,7 +60,7 @@ ul { list-style: none; }
 
 .label { font-size: 0.8125rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
 .small { font-size: 0.875rem; }
-.law { font-size: clamp(2rem, 9vw, 2.75rem); }
+.law { font-size: clamp(1.75rem, 8vw, 2.5rem); }
 .clock { font-variant-numeric: tabular-nums; font-weight: 700; }
 
 .ruler { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
@@ -84,9 +84,9 @@ ul { list-style: none; }
 .fallen { padding: 8px 12px; background: var(--yellow); color: var(--ink); border: 2px solid var(--ink); border-radius: 10px; font-family: var(--display), Impact, sans-serif; font-size: 1.25rem; line-height: 1.25; }
 .vote { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
 .weaken { font-size: 0.875rem; font-weight: 700; }
-.throne-row { display: flex; justify-content: space-between; font-weight: 700; }
-.meter { height: 14px; margin: 4px 0 6px; background: #fff; border: 2px solid var(--ink); border-radius: 99px; overflow: hidden; }
-.meter div { height: 100%; background: var(--yellow); transition: width 0.4s; }
+.tug-row { display: flex; justify-content: space-between; gap: 8px; font-weight: 700; }
+.meter { height: 16px; margin: 4px 0 6px; background: var(--red); border: 2px solid var(--ink); border-radius: 99px; overflow: hidden; }
+.meter div { height: 100%; background: var(--green); border-right: 3px solid var(--ink); transition: width 0.4s; }
 
 label { display: flex; flex-direction: column; gap: 6px; font-weight: 700; }
 textarea, input, select {
@@ -123,6 +123,7 @@ textarea { resize: vertical; }
   cursor: pointer;
 }
 .btn.plain { background: #fff; color: var(--ink); }
+.btn.loyal { background: var(--green); color: var(--ink); }
 .btn:disabled { cursor: default; opacity: 0.6; }
 
 :focus-visible { outline: 3px solid var(--purple); outline-offset: 3px; }

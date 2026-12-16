@@ -4,7 +4,7 @@ import { randomBytes, randomInt } from "node:crypto";
 import { Binary } from "mongodb";
 import { gameDb, isDuplicate, type PlayerDoc } from "./db";
 import { GameError } from "./errors";
-import { judge, parseLaw } from "./laws";
+import { parseDecree } from "./laws";
 import { record } from "./stats";
 import { currentReign, found } from "./reign";
 import { getMeme, getState } from "./store";
@@ -54,23 +54,25 @@ async function takeSlot(ip: string): Promise<() => Promise<unknown>> {
   return () => rate.updateOne({ _id: ip }, { $pull: { hits: { n } } });
 }
 
-type PostInput = { caption: unknown; image?: Buffer | null };
+type PostInput = { caption: unknown; side: unknown; image?: Buffer | null };
 
 function checkPost(input: PostInput) {
   const caption = typeof input.caption === "string" ? cleanCaption(input.caption) : "";
   if (isBlank(caption)) throw new GameError(400, "Write a caption.");
   if ([...caption].length > 200) throw new GameError(400, "Captions are 200 characters at most.");
   if (hasSlur(caption)) throw new GameError(400, "No slurs in Memeostan.");
+  if (input.side !== "loyal" && input.side !== "rebel") throw new GameError(400, "Pick a side: obey or rebel.");
+  const verdict = input.side === "rebel" ? ("GUILTY" as const) : ("COMPLIED" as const); // see MemeDoc
   const image = input.image ?? null;
   if (image && image.length > MAX_IMAGE_BYTES) throw new GameError(413, "That picture is too big (300KB max).");
   const type = image ? imageType(image) : null;
   if (image && !type) throw new GameError(400, "Pictures must be JPEG, PNG or WebP.");
-  return { caption, image, type };
+  return { caption, verdict, image, type };
 }
 
-/** Judges a checked post under today's law and stores it. */
+/** Stores a checked post under today's decree. */
 async function publish(
-  { caption, image, type }: ReturnType<typeof checkPost>,
+  { caption, verdict, image, type }: ReturnType<typeof checkPost>,
   by: { uid: string; author: string; official?: boolean },
 ): Promise<string> {
   const db = await gameDb();
@@ -88,10 +90,8 @@ async function publish(
       createdAt: t,
       upvotes: 0,
       crownVotes: 0,
-      verdict: judge(law, caption),
+      verdict,
       law: law.text,
-      lawKind: law.kind,
-      lawValue: law.value,
       // Official memes belong to no reign, so they never feed a revolution.
       reignId: by.official ? null : (reign?.id ?? null),
       hasImage: !!image,
@@ -144,7 +144,8 @@ export async function createPost(uid: string, ip: string, input: PostInput) {
 export async function seed(name: unknown, input: PostInput) {
   const author = typeof name === "string" ? cleanCaption(name) : "";
   if (isBlank(author) || [...author].length > 40 || hasSlur(author)) throw new GameError(400, "Give the character a name.");
-  const id = await publish(checkPost(input), { uid: "official", author, official: true });
+  const post = checkPost({ ...input, side: input.side ?? "loyal" });
+  const id = await publish(post, { uid: "official", author, official: true });
   return { meme: (await getMeme(id))! };
 }
 
@@ -170,22 +171,22 @@ export async function upvote(uid: string, ip: string, memeId: unknown) {
   return { state: await getState(uid) };
 }
 
-export async function decree(uid: string, kind: unknown, value: unknown) {
+export async function decree(uid: string, input: unknown) {
   const db = await gameDb();
   const { reign } = await currentReign();
   if (reign?.rulerUid !== uid) throw new GameError(403, "Only the ruler can decree.");
-  const law = parseLaw(kind, value);
-  if (!law) throw new GameError(400, "That is not a valid law.");
-  if (isAbusive(law.value)) throw new GameError(400, "Even a dictator cannot decree that word.");
+  const text = parseDecree(input);
+  if (!text) throw new GameError(400, "A decree is one line of 3 to 120 characters.");
+  if (isAbusive(text)) throw new GameError(400, "Even a dictator cannot decree those words.");
   try {
     // Once per reign: a new ruler may replace an overthrown ruler's decree.
     await db.laws.replaceOne(
-      { _id: dayOf(now() + DAY_MS), reignId: { $ne: reign._id } },
-      { ...law, by: reign.rulerName, reignId: reign._id },
+      { _id: dayOf(now() + DAY_MS), $or: [{ reignId: { $ne: reign._id } }, { text: { $exists: false } }] },
+      { text, by: reign.rulerName, reignId: reign._id },
       { upsert: true },
     );
   } catch (err) {
-    if (isDuplicate(err)) throw new GameError(409, "Tomorrow's law is already decreed.");
+    if (isDuplicate(err)) throw new GameError(409, "Tomorrow's decree is already made.");
     throw err;
   }
   return { state: await getState(uid) };

@@ -20,14 +20,38 @@ function Flag({ id, state }: { id: string; state: GameState }) {
   );
 }
 
+/** Loyalists against rebels: upvotes pull the rope. */
+function TugOfWar({ state }: { state: GameState }) {
+  const { loyal, rebel, needed } = state.sides;
+  const share = loyal + rebel ? (100 * loyal) / (loyal + rebel) : 50;
+  const more = needed - (rebel - loyal);
+  return (
+    <div className="tug">
+      <p className="tug-row">
+        <span>Loyalists {loyal}</span>
+        <span>{rebel} Rebels</span>
+      </p>
+      <div className="meter" role="img" aria-label={`Loyalists ${loyal} upvotes, Rebels ${rebel} upvotes`}>
+        <div style={{ width: `${share}%` }} />
+      </div>
+      <p className="small">
+        {state.reign
+          ? `${more} more rebel ${more === 1 ? "upvote" : "upvotes"} and ${state.me?.isRuler ? "you fall" : "the ruler falls"}.`
+          : "Today’s two sides."}
+      </p>
+    </div>
+  );
+}
+
 export default function RulerCard({ state, now }: { state: GameState; now: number }) {
-  const { reign, revolution, me } = state;
+  const { reign, me } = state;
 
   if (!reign) {
     return (
       <section className="card purple" aria-labelledby="throne-title">
         <h2 id="throne-title">The throne is empty</h2>
         <p>Most upvoted meme this week takes it.</p>
+        <TugOfWar state={state} />
       </section>
     );
   }
@@ -48,27 +72,7 @@ export default function RulerCard({ state, now }: { state: GameState; now: numbe
         </div>
         {reign.flagMemeId && <Flag key={reign.flagMemeId} id={reign.flagMemeId} state={state} />}
       </div>
-      {revolution && (
-        <div className="throne">
-          <p className="throne-row">
-            <span>Throne strength</span>
-            <strong>{Math.round(revolution.strength)}%</strong>
-          </p>
-          <div
-            className="meter"
-            role="progressbar"
-            aria-label="Throne strength"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(revolution.strength)}
-          >
-            <div style={{ width: `${revolution.strength}%` }} />
-          </div>
-          <p className="small">
-            {revolution.upvotesSoFar} of {revolution.upvotesNeeded} upvotes on guilty memes to start a revolution.
-          </p>
-        </div>
-      )}
+      <TugOfWar state={state} />
     </section>
   );
 }

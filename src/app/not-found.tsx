@@ -20,7 +20,7 @@ export default function NotFound() {
       }}
     >
       <h1 style={{ margin: 0, font: "700 32px Georgia, serif" }}>This page was exiled</h1>
-      <p style={{ margin: 0, fontSize: 18 }}>No law, no meme, nothing here.</p>
+      <p style={{ margin: 0, fontSize: 18 }}>No decree, no meme, nothing here.</p>
       <a
         href="/"
         style={{

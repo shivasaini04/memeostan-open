@@ -1,14 +1,15 @@
 // Who rules now. Elections and revolutions happen lazily, here. Each new reign
 // takes the next (week, seq) slot; the unique index lets exactly one caller win.
 
-import { gameDb, isDuplicate, type ReignDoc } from "./db";
+import type { Filter } from "mongodb";
+import { gameDb, isDuplicate, type MemeDoc, type ReignDoc } from "./db";
 import { DAY_MS, now, weekStart } from "./time";
 
 const WEEK_MS = 7 * DAY_MS;
 
 export function revoltVotes(): number {
   const n = Number(process.env.MEMEOSTAN_REVOLT_VOTES);
-  return Number.isInteger(n) && n > 0 ? n : 10;
+  return Number.isInteger(n) && n > 0 ? n : 3;
 }
 
 type Claim = Pick<ReignDoc, "rulerUid" | "rulerName" | "flagMemeId" | "via">;
@@ -43,28 +44,30 @@ async function latest(week: number): Promise<ReignDoc> {
   }
 }
 
-/** Upvotes on guilty memes posted during this reign by anyone but the ruler. */
-async function uprising(reign: ReignDoc): Promise<number> {
+/** Upvotes per side on the matching memes. */
+export async function tally(match: Filter<MemeDoc>): Promise<{ loyal: number; rebel: number }> {
   const { memes } = await gameDb();
-  const [row] = await memes
-    .aggregate<{ n: number }>([
-      { $match: { reignId: reign._id, verdict: "GUILTY", uid: { $ne: reign.rulerUid! } } },
-      { $group: { _id: null, n: { $sum: "$upvotes" } } },
+  const rows = await memes
+    .aggregate<{ _id: MemeDoc["verdict"]; n: number }>([
+      { $match: { ...match, official: { $ne: true } } },
+      { $group: { _id: "$verdict", n: { $sum: "$upvotes" } } },
     ])
     .toArray();
-  return row?.n ?? 0;
+  const of = (verdict: MemeDoc["verdict"]) => rows.find((r) => r._id === verdict)?.n ?? 0;
+  return { loyal: of("COMPLIED"), rebel: of("GUILTY") };
 }
 
-export async function currentReign(): Promise<{ reign: ReignDoc | null; upvotes: number }> {
+export async function currentReign(): Promise<{ reign: ReignDoc | null; loyal: number; rebel: number }> {
   const { memes } = await gameDb();
   const week = weekStart(now());
   for (;;) {
     const reign = await latest(week);
-    if (!reign.rulerUid) return { reign: null, upvotes: 0 };
-    const upvotes = await uprising(reign);
-    if (upvotes < revoltVotes()) return { reign, upvotes };
+    if (!reign.rulerUid) return { reign: null, loyal: 0, rebel: 0 };
+    const theirs = { reignId: reign._id, uid: { $ne: reign.rulerUid } };
+    const sides = await tally(theirs);
+    if (sides.rebel - sides.loyal < revoltVotes()) return { reign, ...sides };
     const leader = await memes.findOne(
-      { reignId: reign._id, verdict: "GUILTY", uid: { $ne: reign.rulerUid } },
+      { ...theirs, verdict: "GUILTY" },
       { sort: { upvotes: -1, createdAt: 1, _id: 1 } },
     );
     if (!leader) continue; // deleted meanwhile; count again

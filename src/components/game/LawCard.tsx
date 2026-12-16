@@ -10,9 +10,9 @@ export default function LawCard({ state, now }: { state: GameState; now: number 
   const { law, nextLawAt } = state;
   return (
     <section className="card yellow" aria-labelledby="law-title">
-      <p className="label">Today’s law</p>
+      <p className="label">Today’s decree</p>
       <h1 id="law-title" className="law">{law.text}</h1>
-      <p><strong>Obey it, or break it and get arrested. You can share either one.</strong></p>
+      <p><strong>Obey or rebel? Post a meme and pick your side.</strong></p>
       <p>
         {law.by
           ? `Decreed by ${law.by}`
@@ -21,7 +21,7 @@ export default function LawCard({ state, now }: { state: GameState; now: number 
             : "Set by the palace until a ruler takes over"}
       </p>
       <p className="small">
-        Next law in <time className="clock">{countdown(nextLawAt - now)}</time>
+        Next decree in <time className="clock">{countdown(nextLawAt - now)}</time>
       </p>
     </section>
   );

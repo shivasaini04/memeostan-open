@@ -1,68 +1,61 @@
-// Law templates, the AI's prepared list, and the police.
+// Decrees: what the ruler may write, and what the palace says when nobody does.
 
-import { fold, tokens, wordCount } from "./text";
+import { cleanCaption, isBlank } from "./text";
 import { DAY_MS } from "./time";
-import type { Law, LawKind } from "./types";
+import type { Law } from "./types";
 
-type Template = [kind: LawKind, value: string];
-
-export const PREPARED: Template[] = [
-  ["require_word", "potato"], ["ban_word", "the"], ["max_words", "5"], ["no_letter", "e"],
-  ["require_word", "goat"], ["ban_word", "lol"], ["require_word", "chai"], ["max_words", "3"],
-  ["no_letter", "s"], ["require_word", "monday"], ["ban_word", "me"], ["require_word", "king"],
-  ["max_words", "7"], ["ban_word", "when"], ["require_word", "banana"], ["no_letter", "a"],
-  ["require_word", "sorry"], ["ban_word", "you"], ["max_words", "4"], ["require_word", "aunty"],
-  ["no_letter", "o"], ["ban_word", "my"], ["require_word", "wifi"], ["max_words", "6"],
-  ["require_word", "pigeon"], ["ban_word", "is"], ["no_letter", "t"], ["require_word", "samosa"],
-  ["max_words", "2"], ["ban_word", "bro"], ["require_word", "moon"], ["no_letter", "i"],
-  ["require_word", "goose"], ["ban_word", "and"], ["max_words", "8"], ["require_word", "nap"],
+export const PREPARED: string[] = [
+  "Everyone must praise the Royal Goat.",
+  "Confess your laziest crime.",
+  "Explain why you are late. Lie boldly.",
+  "Show us your most useless talent.",
+  "Defend the worst food you love.",
+  "Thank the ruler like your wifi depends on it.",
+  "Invent a new national holiday.",
+  "Report your pet for suspicious behaviour.",
+  "Apologise to something in your room.",
+  "Pitch a terrible business idea.",
+  "What did you pretend to understand today?",
+  "Name the true villain of Monday mornings.",
+  "Propose a tax on something annoying.",
+  "Describe your day as a weather warning.",
+  "Every citizen must brag about something tiny.",
+  "Write the excuse you will use tomorrow.",
+  "Declare war on one household object.",
+  "What would a pigeon do if it ran the country?",
+  "Admit which chore you have been avoiding.",
+  "Sell us your city in one honest line.",
+  "Give a royal title to your best friend.",
+  "Announce your nap like breaking news.",
+  "What should be illegal before 9 am?",
+  "Praise your leftovers as a royal feast.",
+  "Share the advice you give and never follow.",
+  "Rename a month. Justify yourself.",
+  "Your phone has filed a complaint. What is it?",
+  "Recommend the new national snack.",
+  "Show your loyalty to chai, or explain yourself.",
+  "Name one thing adults only pretend to enjoy.",
+  "What is your most dramatic small problem?",
+  "Design the flag of your bed.",
+  "Tell the nation what your alarm clock deserves.",
+  "Confess the last thing you googled in panic.",
+  "Appoint an animal as finance minister.",
+  "Describe your wallet without crying.",
 ];
 
-export function lawText(kind: LawKind, value: string): string {
-  switch (kind) {
-    case "ban_word": return `It is illegal to say "${value}".`;
-    case "require_word": return `Every meme must mention "${value}".`;
-    case "max_words": return `No meme may be longer than ${value} ${value === "1" ? "word" : "words"}.`;
-    case "no_letter": return `The letter "${value.toUpperCase()}" is banned.`;
-  }
+/** Launch day gets a fixed decree; every other day follows the list. */
+const OPENING: Record<string, string> = { "2026-12-16": "Everyone must praise the Royal Goat." };
+
+/** The palace's pick: the same for everyone on a given UTC day. */
+export function palaceLaw(day: string): Law {
+  const text = OPENING[day] ?? PREPARED[Math.floor(Date.parse(day) / DAY_MS) % PREPARED.length];
+  return { day, text, by: null };
 }
 
-/** Returns the clean value for a template, or null if it is not allowed. */
-export function parseLaw(kind: unknown, value: unknown): { kind: LawKind; value: string } | null {
-  if (typeof value !== "string" && typeof value !== "number") return null;
-  const v = String(value).trim().normalize("NFC").toLowerCase();
-  switch (kind) {
-    case "ban_word":
-    case "require_word":
-      return /^\p{L}[\p{L}\p{M}]{1,19}$/u.test(v) && tokens(v).length === 1 ? { kind, value: v } : null;
-    case "max_words":
-      return /^([1-9]|[12][0-9]|30)$/.test(v) ? { kind, value: v } : null;
-    case "no_letter":
-      return /^[a-z]$/.test(v) ? { kind, value: v } : null;
-    default:
-      return null;
-  }
-}
-
-/** Launch days get easy, obvious laws; every other day follows the list. */
-const OPENING: Record<string, Template> = {
-  "2026-12-16": ["require_word", "potato"],
-  "2026-12-17": ["require_word", "goat"],
-  "2026-12-18": ["require_word", "banana"],
-};
-
-/** The law the AI picks: the same for everyone on a given UTC day. */
-export function aiLaw(day: string): Law {
-  const [kind, value] = OPENING[day] ?? PREPARED[Math.floor(Date.parse(day) / DAY_MS) % PREPARED.length];
-  return { day, kind, value, text: lawText(kind, value), by: null };
-}
-
-export function judge(law: Pick<Law, "kind" | "value">, caption: string): "COMPLIED" | "GUILTY" {
-  const has = () => tokens(caption).includes(fold(law.value));
-  const ok =
-    law.kind === "ban_word" ? !has()
-    : law.kind === "require_word" ? has()
-    : law.kind === "max_words" ? wordCount(caption) <= Number(law.value)
-    : !fold(caption).includes(law.value);
-  return ok ? "COMPLIED" : "GUILTY";
+/** A ruler's decree as it will be stored: one line of 3 to 120 characters, or null. */
+export function parseDecree(input: unknown): string | null {
+  if (typeof input !== "string" || /[\n\r\u2028\u2029]/.test(input.trim())) return null;
+  const text = cleanCaption(input);
+  const length = [...text].length;
+  return length >= 3 && length <= 120 && !isBlank(text) ? text : null;
 }

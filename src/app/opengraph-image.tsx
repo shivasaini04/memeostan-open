@@ -1,4 +1,4 @@
-// Home preview: today's law and who rules. 1200×630.
+// Home preview: today's decree and who rules. 1200×630.
 
 import { ImageResponse } from "next/og";
 import { getState } from "@/lib/game/store";
@@ -6,12 +6,12 @@ import { INK, PAPER, SITE_HOST, clamp } from "./m/share";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const alt = "Memeostan: today's law and ruler";
+export const alt = "Memeostan: today's decree and ruler";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
 export default async function Image() {
-  let law = "The best meme takes the throne. The ruler makes the laws.";
+  let law = "The best meme takes the throne. The ruler makes the decrees.";
   let ruler = "A meme country";
 
   try {
@@ -46,7 +46,7 @@ export default async function Image() {
             padding: "0 56px",
           }}
         >
-          <div style={{ display: "flex", fontSize: 30, opacity: 0.65 }}>TODAY’S LAW</div>
+          <div style={{ display: "flex", fontSize: 30, opacity: 0.65 }}>TODAY’S DECREE</div>
           <div style={{ display: "flex", marginTop: 18, fontSize: 68, lineHeight: 1.2 }}>{clamp(law, 130)}</div>
         </div>
         <div

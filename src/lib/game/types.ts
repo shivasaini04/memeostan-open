@@ -1,12 +1,10 @@
 // Shared contract between the engine, the API and the screen. Change only by the orchestrator.
 
-export type LawKind = "ban_word" | "require_word" | "max_words" | "no_letter";
+export type Side = "LOYAL" | "REBEL";
 
 export interface Law {
-  day: string; // UTC YYYY-MM-DD the law is in force
-  kind: LawKind;
-  value: string; // word, letter, or number as string
-  text: string; // human sentence, e.g. 'Every meme must mention "potato".'
+  day: string; // UTC YYYY-MM-DD the decree is in force
+  text: string; // the decree itself, one line
   by: string | null; // ruler name, null = set by the palace
 }
 
@@ -26,10 +24,8 @@ export interface MemeView {
   imageUrl: string | null; // /api/meme/<id>/image
   createdAt: number;
   upvotes: number;
-  verdict: "COMPLIED" | "GUILTY";
-  law: string; // text of the law it was judged under
-  lawKind: LawKind;
-  lawValue: string;
+  side: Side; // chosen by the poster
+  law: string; // the decree it answered
   official: boolean; // a starter character, not a real player
   mine: boolean;
   voted: boolean;
@@ -42,17 +38,19 @@ export interface GameState {
   reign: Reign | null; // null = empty throne
   law: Law;
   nextLaw: Law | null; // set only if the ruler already decreed it
-  revolution: { strength: number; upvotesNeeded: number; upvotesSoFar: number } | null; // strength 100..0; null when no ruler
+  // Upvotes on each side, official and the ruler's own memes excluded: this reign's, or
+  // today's when the throne is empty. The ruler falls when rebel - loyal >= needed.
+  sides: { loyal: number; rebel: number; needed: number };
   memes: MemeView[]; // newest first, max 50
 }
 
 // HTTP API (JSON). Errors: { error: string } with 4xx. Writes return the fresh GameState.
 //   GET  /api/game                      -> GameState
-//   POST /api/game/post    multipart: caption, image? -> { state: GameState, meme: MemeView }
+//   POST /api/game/post    multipart: caption, side (loyal|rebel), image? -> { state: GameState, meme: MemeView }
 //   POST /api/game/upvote  {memeId}     -> { state: GameState }
-//   POST /api/game/decree  {kind,value} -> { state: GameState }   ruler only, sets TOMORROW's law
+//   POST /api/game/decree  {text}       -> { state: GameState }   ruler only, sets TOMORROW's decree
 //   POST /api/game/share   {memeId}     -> { ok: true }          counts a share
 //   GET  /api/meme/[id]/image           -> image bytes
 //   POST /api/admin        header x-admin-key, {op:"delete",memeId} | {op:"crown"}  (crown = caller's cookie becomes ruler)
-//                                         | multipart op=seed, name, caption, image -> { meme: MemeView }
+//                                         | multipart op=seed, name, caption, side?, image -> { meme: MemeView }
 //                                         | {op:"stats"} -> { days: DayStats[] } (see stats.ts)

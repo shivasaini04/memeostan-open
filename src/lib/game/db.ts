@@ -2,7 +2,7 @@
 
 import type { Binary, Db } from "mongodb";
 import { connectToDatabase } from "../mongodb";
-import type { LawKind, Reign } from "./types";
+import type { Reign } from "./types";
 
 export interface PlayerDoc {
   _id: string; // the cookie uid; never sent to other players
@@ -21,10 +21,10 @@ export interface MemeDoc {
   createdAt: number;
   upvotes: number;
   crownVotes: number; // upvotes cast within the meme's own week
+  // The side picked. Stored under the old names so earlier memes need no migration:
+  // COMPLIED = loyal, GUILTY = rebel.
   verdict: "COMPLIED" | "GUILTY";
   law: string;
-  lawKind: LawKind;
-  lawValue: string;
   reignId: string | null; // reign it was posted under
   hasImage: boolean;
   official?: boolean; // starter meme: no crown votes, no reign
@@ -33,8 +33,7 @@ export interface ImageDoc { _id: string; data: Binary; type: string }
 export interface VoteDoc { memeId: string; uid: string; ip: string; createdAt: number }
 export interface LawDoc {
   _id: string; // day
-  kind: LawKind;
-  value: string;
+  text?: string; // missing on laws from before decrees; those are ignored
   by: string;
   reignId: string;
 }

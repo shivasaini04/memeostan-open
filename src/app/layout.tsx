@@ -8,7 +8,7 @@ const body = Nunito_Sans({ subsets: ["latin"], variable: "--body" });
 
 const title = "Memeostan: the best meme takes the throne";
 const description =
-  "A meme country. The ruler makes the law, you post a meme, the police judge it. No sign-up.";
+  "A meme country. The ruler makes a decree, you post a meme and pick a side: obey or rebel. No sign-up.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

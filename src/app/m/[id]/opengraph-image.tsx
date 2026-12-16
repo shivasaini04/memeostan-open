@@ -1,14 +1,14 @@
-// Share preview for one meme: caption, verdict stamp, law, and the picture if
+// Share preview for one meme: caption, side stamp, decree, and the picture if
 // there is one. 1200×630. next/og allows flexbox only and cannot decode webp.
 
 import { ImageResponse } from "next/og";
 import { notFound } from "next/navigation";
 import { getMeme, getMemeImage, getState } from "@/lib/game/store";
-import { COMPLIED, GUILTY, INK, PAPER, SITE_HOST, clamp } from "../share";
+import { LOYAL, REBEL, INK, PAPER, SITE_HOST, clamp } from "../share";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const alt = "A meme judged in Memeostan";
+export const alt = "A meme from Memeostan";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -51,7 +51,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
 
   const { reign } = await getState(null);
   const src = meme.imageUrl ? await picture(id) : null;
-  const colour = meme.verdict === "GUILTY" ? GUILTY : COMPLIED;
+  const colour = meme.side === "REBEL" ? REBEL : LOYAL;
   const length = meme.caption.length;
   const captionSize = src ? (length > 90 ? 34 : 46) : length > 140 ? 38 : length > 70 ? 48 : 68;
 
@@ -102,12 +102,12 @@ export default async function Image({ params }: { params: Promise<{ id: string }
                 transform: "rotate(-3deg)",
               }}
             >
-              {meme.verdict}
+              {meme.side}
             </div>
           </div>
 
           <div style={{ display: "flex", flexDirection: "column" }}>
-            <div style={{ display: "flex", fontSize: 26, lineHeight: 1.3 }}>Law: {clamp(meme.law, 100)}</div>
+            <div style={{ display: "flex", fontSize: 26, lineHeight: 1.3 }}>Decree: {clamp(meme.law, 120)}</div>
             <div
               style={{
                 display: "flex",

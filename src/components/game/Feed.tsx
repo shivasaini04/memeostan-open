@@ -31,11 +31,11 @@ function Meme({ meme, now, reign, onState }: { meme: MemeView; now: number; reig
   const count = `${meme.upvotes} ${meme.upvotes === 1 ? "upvote" : "upvotes"}`;
   const label = meme.mine ? `Your meme, ${count}` : meme.voted ? `You upvoted, ${count}` : `Upvote, ${count}`;
 
-  // Matches what the engine counts: guilty, posted during this reign, not the ruler's own.
+  // Matches what the engine counts: rebel, posted during this reign, not the ruler's own.
   // An elected reign is recorded on first read but covers its whole week.
   const since = reign?.via === "election" ? reign.endsAt - 7 * 86_400_000 : (reign?.startedAt ?? 0);
   const weakens =
-    !!reign && meme.verdict === "GUILTY" && meme.createdAt >= since &&
+    !!reign && meme.side === "REBEL" && !meme.official && meme.createdAt >= since &&
     meme.author !== reign.rulerName && !meme.mine && !meme.voted;
 
   return (
@@ -52,10 +52,10 @@ function Meme({ meme, now, reign, onState }: { meme: MemeView; now: number; reig
         // eslint-disable-next-line @next/next/no-img-element
         <img className="picture" src={meme.imageUrl} alt={`Meme by ${meme.author}`} loading="lazy" />
       )}
-      <p className="small">Law: {meme.law}</p>
+      <p className="small">Decree: {meme.law}</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="row spread">
-        <span className={`tag ${meme.verdict === "GUILTY" ? "red" : "green"}`}>{meme.verdict}</span>
+        <span className={`tag ${meme.side === "REBEL" ? "red" : "green"}`}>{meme.side}</span>
         <span className="vote">
           {weakens && <span className="weaken">weaken the ruler</span>}
           <button

@@ -1,12 +1,12 @@
 // Reads. Writes live in actions.ts.
 
 import { gameDb, type LawDoc, type MemeDoc } from "./db";
-import { aiLaw, lawText } from "./laws";
-import { currentReign, revoltVotes } from "./reign";
+import { palaceLaw } from "./laws";
+import { currentReign, revoltVotes, tally } from "./reign";
 import { DAY_MS, dayOf, nextMidnight, now } from "./time";
 import type { GameState, Law, MemeView } from "./types";
 
-const fromDecree = ({ _id, kind, value, by }: LawDoc): Law => ({ day: _id, kind, value, by, text: lawText(kind, value) });
+const fromDoc = ({ _id, text, by }: LawDoc): Law => ({ day: _id, text: text!, by });
 
 const view = (m: MemeDoc, uid: string | null, voted: boolean): MemeView => ({
   id: m._id,
@@ -15,10 +15,8 @@ const view = (m: MemeDoc, uid: string | null, voted: boolean): MemeView => ({
   imageUrl: m.hasImage ? `/api/meme/${m._id}/image` : null,
   createdAt: m.createdAt,
   upvotes: m.upvotes,
-  verdict: m.verdict,
+  side: m.verdict === "GUILTY" ? "REBEL" : "LOYAL",
   law: m.law,
-  lawKind: m.lawKind,
-  lawValue: m.lawValue,
   official: !!m.official,
   mine: m.uid === uid,
   voted,
@@ -31,9 +29,9 @@ export async function getState(uid: string | null): Promise<GameState> {
   const t = now();
   const today = dayOf(t);
   const tomorrow = dayOf(t + DAY_MS);
-  const [{ reign, upvotes }, decrees, player, memes] = await Promise.all([
+  const [{ reign, loyal, rebel }, decrees, player, memes] = await Promise.all([
     currentReign(),
-    db.laws.find({ _id: { $in: [today, tomorrow] } }).toArray(),
+    db.laws.find({ _id: { $in: [today, tomorrow] }, text: { $exists: true } }).toArray(),
     uid ? db.players.findOne({ _id: uid }) : null,
     db.memes.find().sort({ createdAt: -1, _id: -1 }).limit(50).toArray(),
   ]);
@@ -43,7 +41,8 @@ export async function getState(uid: string | null): Promise<GameState> {
   const voted = new Set(votes.map((v) => v.memeId));
   const todays = decrees.find((l) => l._id === today);
   const tomorrows = decrees.find((l) => l._id === tomorrow);
-  const needed = revoltVotes();
+  // With no ruler to fight, show how today is splitting.
+  const sides = reign ? { loyal, rebel } : await tally({ createdAt: { $gte: nextMidnight(t) - DAY_MS } });
   let flagMemeId = reign?.flagMemeId ?? null;
   if (reign?.via === "founding" && !flagMemeId) {
     // The founder has no winning meme: fly their latest picture.
@@ -68,11 +67,9 @@ export async function getState(uid: string | null): Promise<GameState> {
           via: reign.via,
         }
       : null,
-    law: todays ? fromDecree(todays) : aiLaw(today),
-    nextLaw: tomorrows ? fromDecree(tomorrows) : null,
-    revolution: reign
-      ? { strength: Math.ceil(100 - (100 * upvotes) / needed), upvotesNeeded: needed, upvotesSoFar: upvotes }
-      : null,
+    law: todays ? fromDoc(todays) : palaceLaw(today),
+    nextLaw: tomorrows ? fromDoc(tomorrows) : null,
+    sides: { ...sides, needed: revoltVotes() },
     memes: memes.map((m) => view(m, uid, voted.has(m._id))),
   };
 }

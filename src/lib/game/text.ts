@@ -27,10 +27,6 @@ export function fold(s: string): string {
 /** Pieces for whole-word matching: "potato's" contains "potato". */
 export const tokens = (s: string): string[] => fold(s).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 
-/** Words as a person counts them: "don't" is one. */
-export const wordCount = (s: string): number =>
-  (fold(s).match(/[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}\p{N}]+)*/gu) ?? []).length;
-
 /** The caption as stored: no control or direction characters, single spaces. */
 export function cleanCaption(s: string): string {
   return s
