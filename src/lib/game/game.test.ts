@@ -1,5 +1,5 @@
 // Runs against a real MongoDB, only ever the memeostan_test database.
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as adminRoute } from "../../app/api/admin/route";
 import { POST as postRoute } from "../../app/api/game/post/route";
 import { POST as upvoteRoute } from "../../app/api/game/upvote/route";
@@ -9,6 +9,7 @@ import { crown, createPost, recordShare, seed, decree, deleteMeme, upvote } from
 import { palaceLaw, parseDecree, PREPARED } from "./laws";
 import { getMeme, getMemeImage, getState } from "./store";
 import { hasSlur, isAbusive } from "./words";
+import { LINES, linesFor } from "./officials";
 import { decreeLabel, shareText } from "../../components/game/client";
 import { GET as gameRoute } from "../../app/api/game/route";
 import { dailyStats } from "./stats";
@@ -436,6 +437,73 @@ describe("race and share page", () => {
   });
 });
 
+describe("daily official memes", () => {
+  const officials = async () => (await getState(null)).memes.filter((m) => m.official);
+
+  it("has safe lines, both sides every day, different on consecutive days", () => {
+    const all = LINES.flat();
+    expect(all.length).toBeGreaterThanOrEqual(30);
+    expect(new Set(all.map((l) => l[2])).size).toBe(all.length);
+    for (const day of LINES) {
+      expect(new Set(day.map((l) => l[0])).size).toBe(3);
+      expect(new Set(day.map((l) => l[1])).size).toBe(2);
+    }
+    for (const [, , caption] of all) {
+      expect(isAbusive(caption), caption).toBe(false);
+      expect(caption.length).toBeLessThanOrEqual(200);
+    }
+    expect(linesFor("2027-01-04")).not.toBe(linesFor("2027-01-05"));
+  });
+
+  it("posts 3 once, even on concurrent first reads, with pictures from the database", async () => {
+    const states = await Promise.all(Array.from({ length: 10 }, () => getState(null)));
+    const posted = await officials();
+    expect(posted).toHaveLength(3);
+    expect(new Set(posted.map((m) => m.side)).size).toBe(2);
+    expect(states.every((s) => s.memes.length === 3)).toBe(true);
+    expect((await getMemeImage(posted[0].id))!.data.length).toBeGreaterThan(10_000);
+    expect((await (await testDb()).db.collection("g_memes").countDocuments())).toBe(3);
+    const state = await getState(null);
+    expect(state.sides).toMatchObject({ loyal: 0, rebel: 0 });
+    expect((await dailyStats())[0].posters).toBe(0);
+    await vote(1, posted[0].id);
+    expect((await getState(null)).race).toEqual([]);
+  });
+
+  it("does not re-add deleted ones, and posts new ones the next day and after a week", async () => {
+    const first = await officials();
+    for (const m of first) await deleteMeme(null, m.id);
+    expect(await officials()).toHaveLength(0);
+    let before = first;
+    for (let day = 1; day <= 13; day++) {
+      t += DAY_MS;
+      const today = await officials();
+      expect(today, `day ${day}`).toHaveLength(3);
+      expect(today.map((m) => m.caption)).not.toEqual(before.map((m) => m.caption));
+      before = today;
+    }
+  });
+
+  it("leaves a day with hand-posted official memes alone, and a user may copy a line", async () => {
+    const [, , line] = linesFor("2027-01-04")[0];
+    const db = (await testDb()).db;
+    await seed("Royal Goat", { caption: "by hand", side: "loyal" });
+    await db.collection("g_daily").deleteMany({});
+    await db.collection("g_memes").deleteMany({ caption: { $ne: "by hand" } });
+    expect((await officials()).map((m) => m.caption)).toEqual(["by hand"]);
+    await post(2, line);
+  });
+
+  it("never breaks the page when posting them fails", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue("/nowhere");
+    expect((await getState(null)).memes).toEqual([]);
+    cwd.mockRestore();
+    log.mockRestore();
+    expect(await officials()).toHaveLength(3);
+  });
+});
+
 describe("routes", () => {
   const url = "http://memeostan.test/api";
   const form = (text: string, extra: Record<string, string> = {}) => {
@@ -463,7 +531,7 @@ describe("routes", () => {
     expect((await json("{}", "text/plain")).status).toBe(415);
     expect((await json("null")).status).toBe(400);
     expect((await json('{"memeId":{"$ne":null}}')).status).toBe(404);
-    expect((await getState(null)).memes).toHaveLength(0);
+    expect((await getState(null)).memes.filter((m) => !m.official)).toHaveLength(0);
   });
 
   it("disables admin without a key and checks it with one", async () => {

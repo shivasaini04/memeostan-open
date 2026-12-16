@@ -3,6 +3,7 @@
 import { gameDb, type LawDoc, type MemeDoc, type ReignDoc } from "./db";
 import { palaceLaw } from "./laws";
 import { headlines } from "./news";
+import { postOfficials } from "./officials";
 import { CROWN_ORDER, currentReign, revoltVotes, tally } from "./reign";
 import { DAY_MS, dayOf, nextMidnight, now, weekStart } from "./time";
 import type { GameState, Law, MemeView } from "./types";
@@ -32,9 +33,13 @@ export async function getState(uid: string | null): Promise<GameState> {
   const t = now();
   const today = dayOf(t);
   const tomorrow = dayOf(t + DAY_MS);
-  const [{ reign, loyal, rebel }, decrees, player, memes, race] = await Promise.all([
+  const decrees = await db.laws.find({ _id: { $in: [today, tomorrow] }, text: { $exists: true } }).toArray();
+  const todays = decrees.find((l) => l._id === today);
+  const tomorrows = decrees.find((l) => l._id === tomorrow);
+  const law = todays ? fromDoc(todays) : palaceLaw(today);
+  await postOfficials(law.text, t); // before the feed is read
+  const [{ reign, loyal, rebel }, player, memes, race] = await Promise.all([
     currentReign(),
-    db.laws.find({ _id: { $in: [today, tomorrow] }, text: { $exists: true } }).toArray(),
     uid ? db.players.findOne({ _id: uid }) : null,
     db.memes.find({ createdAt: { $gte: nextMidnight(t) - DAY_MS } }).sort({ createdAt: -1, _id: -1 }).limit(50).toArray(),
     // Official memes never gain crown votes.
@@ -44,8 +49,6 @@ export async function getState(uid: string | null): Promise<GameState> {
     ? await db.votes.find({ uid, memeId: { $in: memes.map((m) => m._id) } }).toArray()
     : [];
   const voted = new Set(votes.map((v) => v.memeId));
-  const todays = decrees.find((l) => l._id === today);
-  const tomorrows = decrees.find((l) => l._id === tomorrow);
   // With no ruler to fight, show how today is splitting.
   const sides = reign ? { loyal, rebel } : await tally({ createdAt: { $gte: nextMidnight(t) - DAY_MS } });
   let flagMemeId = reign?.flagMemeId ?? null;
@@ -54,7 +57,6 @@ export async function getState(uid: string | null): Promise<GameState> {
     const latest = await db.memes.findOne({ uid: reign.rulerUid!, hasImage: true }, { sort: { createdAt: -1, _id: -1 } });
     flagMemeId = latest?._id ?? null;
   }
-  const law = todays ? fromDoc(todays) : palaceLaw(today);
   const brink = !!reign && revoltVotes() - (rebel - loyal) === 1;
   const news = await headlines({ reign, brink, law, tomorrow: tomorrows });
   const alive = player?.lastPostDay === today || player?.lastPostDay === dayOf(t - DAY_MS);

@@ -66,6 +66,7 @@ const collections = (db: Db) => ({
   laws: db.collection<LawDoc>("g_laws"),
   reigns: db.collection<ReignDoc>("g_reigns"),
   rate: db.collection<RateDoc>("g_rate"),
+  daily: db.collection<{ _id: string }>("g_daily"), // days whose official memes are settled
   stats: db.collection<StatDoc>("g_stats"),
 });
 

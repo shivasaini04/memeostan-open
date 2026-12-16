@@ -10,6 +10,7 @@ Contract: `src/lib/game/types.ts`.
 - Decree ("law" in code): one per day, a free-text line of 3..120 characters; slurs and abusive words refused. The ruler may set TOMORROW's, once (never retroactive). With no ruler or no decree, the palace picks from a prepared list of 30+, deterministic by date (2026-12-16 is fixed). No LLM calls. Nothing judges captions against it.
 - Post: caption required (1..200 chars), image optional, and the poster picks a side: Obey or Rebel, stamped LOYAL or REBEL. Ruler's own posts too.
 - Old data: the stored field `verdict` holds the side (COMPLIED = loyal, GUILTY = rebel), so earlier memes keep their old law text and need no migration. Old kind/value law documents are ignored.
+- Official memes: on the first read of each day, 3 are posted from characters in `public/stickers/` with prewritten lines that work under any decree (both sides, rotating by date; no cron, no LLM). Skipped if the day already has an official meme; deleted ones are not re-added. Never counted in crown, bar, race, news or stats.
 - Upvote: once per meme per browser and per hashed IP, never your own. No downvotes.
 - Crown: at week rollover, author of the previous week's most upvoted meme (>=1 upvote; tie = earliest) rules; that meme is the flag. None = empty throne.
 - Founding: admin can crown their own browser (first dictator).

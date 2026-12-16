@@ -27,7 +27,7 @@ const RULES: [string, string[]][] = [
     "No sign-up. This browser remembers you; clearing cookies makes you a new player.",
     "A new day starts at 5:30 AM India time (00:00 UTC). A new week starts on Monday.",
     "You can post 5 memes every 10 minutes. No slurs.",
-    "Memes marked OFFICIAL are from the game. They do not count in the bar and never take the throne.",
+    "Memes marked OFFICIAL are from the game, a few new ones each day. They do not count in the bar and never take the throne.",
   ]],
 ];
 
