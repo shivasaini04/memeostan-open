@@ -43,7 +43,7 @@ export interface GameState {
   // today's when the throne is empty. The ruler falls when rebel - loyal >= needed.
   sides: { loyal: number; rebel: number; needed: number };
   news: string[]; // up to 3 headlines of real events, latest first
-  memes: MemeView[]; // newest first, max 50
+  memes: MemeView[]; // today (UTC) only, newest first, max 50
   race: { id: string; author: string; caption: string; votes: number }[]; // this week's top 3 for the crown
 }
 

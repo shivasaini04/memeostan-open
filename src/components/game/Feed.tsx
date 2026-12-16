@@ -71,10 +71,10 @@ function Meme({ meme, now, today, onState }: { meme: MemeView; now: number; toda
 export default function Feed({ memes, now, today, onState }: { memes: MemeView[]; now: number; today: string; onState: (s: GameState) => void }) {
   return (
     <section className="column" aria-labelledby="feed-title">
-      <h2 id="feed-title" className="feed-title">Fresh memes</h2>
+      <h2 id="feed-title" className="feed-title">Today&apos;s memes</h2>
       {memes.length === 0 ? (
         <div className="card">
-          <p>No memes yet. The first one could take the throne.</p>
+          <p>No memes yet today. The first one could take the throne.</p>
         </div>
       ) : (
         <ul className="column feed">

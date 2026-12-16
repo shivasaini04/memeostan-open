@@ -9,6 +9,7 @@ export const metadata: Metadata = {
 const RULES: [string, string[]][] = [
   ["Play", [
     "There is one decree every day.",
+    "The feed shows today's memes and starts fresh with each new decree.",
     "Post a meme and pick a side: Obey or Rebel. Add a cartoon, your own photo, or just words.",
     "Upvote memes you like, in the feed or on a meme's own page. You cannot upvote your own.",
   ]],

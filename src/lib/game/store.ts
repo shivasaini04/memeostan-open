@@ -36,7 +36,7 @@ export async function getState(uid: string | null): Promise<GameState> {
     currentReign(),
     db.laws.find({ _id: { $in: [today, tomorrow] }, text: { $exists: true } }).toArray(),
     uid ? db.players.findOne({ _id: uid }) : null,
-    db.memes.find().sort({ createdAt: -1, _id: -1 }).limit(50).toArray(),
+    db.memes.find({ createdAt: { $gte: nextMidnight(t) - DAY_MS } }).sort({ createdAt: -1, _id: -1 }).limit(50).toArray(),
     // Official memes never gain crown votes.
     db.memes.find({ week: weekStart(t), crownVotes: { $gte: 1 } }).sort(CROWN_ORDER).limit(3).toArray(),
   ]);
