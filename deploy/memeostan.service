@@ -22,9 +22,8 @@ EnvironmentFile=/etc/memeostan/env
 Environment=NODE_ENV=production
 
 # Bind to loopback explicitly with -H. Next listens on every interface by default,
-# which puts the app on http://<public-ip>:3000 with no TLS in front of it — and
-# WebCrypto is unavailable over plain HTTP, so that door both bypasses Caddy and
-# silently breaks citizenship. Caddy is the only thing that should face the world.
+# which puts the app on http://<public-ip>:3000 with no TLS in front of it.
+# Caddy is the only thing that should face the world.
 ExecStart=/usr/bin/npx next start -H 127.0.0.1 -p 3000
 
 Restart=always

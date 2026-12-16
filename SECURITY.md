@@ -1,18 +1,11 @@
 # Security
 
-Please report vulnerabilities privately using the hosting repository's private
-vulnerability reporting feature if enabled. If it is unavailable, ask the
-maintainer for a private reporting channel without posting exploit details,
-credentials or citizen data in a public issue.
+Please report vulnerabilities privately using GitHub's private vulnerability reporting.
+If it is unavailable, ask the maintainer for a private channel without posting exploit
+details in a public issue.
 
-This is experimental software. Signed actions authenticate requests, but the
-operator controls the application and database and can modify stored state.
-MemeCoin is an in-app token, not a blockchain asset or a currency with real value.
-
-Use HTTPS outside localhost: browser key generation requires a secure context.
-Keep MongoDB private, protect backups, and use a dedicated database per instance.
-Browser passports contain private keys; treat exports as credentials. Losing a
-browser key without a backup loses access to that identity.
-
-Optional Moonshot requests transmit selected citizen content to the provider.
-Leave `MOONSHOT_API_KEY` empty to use the local fallback wording.
+- Identity is a random httpOnly cookie. There are no accounts or passwords. Clearing
+  cookies loses the identity, and a new browser window is a new player, so votes can be gamed.
+- Visitor IPs are stored only as salted hashes, for rate limits and vote limits.
+- Posts are public. The word filter is basic; operators moderate with the admin delete.
+- Keep MongoDB private, use HTTPS, and keep `ADMIN_KEY` and `MEMEOSTAN_IP_SALT` secret.

@@ -2,7 +2,7 @@
   "name": "united-memeostan",
   "private": true,
   "version": "0.1.0",
-  "description": "A self-hosted virtual meme nation with signed citizenship, governance, courts and an AI civil service.",
+  "description": "A meme country: the best meme takes the throne, and the ruler makes the laws.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

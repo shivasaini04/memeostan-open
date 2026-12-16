@@ -1,22 +1,10 @@
 # Contributing
 
-Use Node.js 22.12+ (or Node 24+) and MongoDB. Follow the README quickstart, then run:
+Follow the README quickstart, then run `npm test`, `npm run typecheck` and `npm run build`.
 
-```sh
-npm ci
-npm test
-npm run typecheck
-npm run build
-```
+Open an issue before large behaviour changes. Keep pull requests focused, and add a test for
+changes to laws, voting, the crown or limits. All game rules run on the server; never trust
+input from the client. Tests use only the `memeostan_test` database.
 
-Open an issue to discuss substantial behavior changes. Keep pull requests focused
-and explain the problem, behavior change and validation. Add regression coverage
-for changes to action validation, signatures, ledger rules or governance.
-
-Actions in `src/lib/actions.ts` run both on the server and as optimistic previews.
-Keep handlers synchronous, validate all caller input and make them safe to replay
-on revision conflicts. Never trust client-supplied prices or identities.
-
-Use a disposable local nation for probes: they create citizens and change state.
-Never include keys, populated environment files, database dumps or passport exports.
+Never commit keys, filled-in environment files or database dumps.
 By contributing, you agree to license your contribution under the MIT license.
