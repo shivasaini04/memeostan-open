@@ -73,7 +73,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
         >
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 26 }}>
             <div style={{ display: "flex" }}>MEMEOSTAN</div>
-            <div style={{ display: "flex", opacity: 0.6 }}>{clamp(meme.author, 24)}</div>
+            <div style={{ display: "flex", opacity: 0.6 }}>{`${clamp(meme.author, 24)}${meme.official ? " (official)" : ""}`}</div>
           </div>
 
           <div

@@ -57,6 +57,7 @@ export default async function SharePage({ params }: Props) {
         <article className="card">
           <p className="small">
             <strong>{meme.author}</strong>
+            {meme.official && <span className="official">official</span>}
           </p>
           <h1 className={styles.caption}>{meme.caption}</h1>
           {meme.imageUrl && (

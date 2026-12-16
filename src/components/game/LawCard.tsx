@@ -13,7 +13,13 @@ export default function LawCard({ state, now }: { state: GameState; now: number 
       <p className="label">Today’s law</p>
       <h1 id="law-title" className="law">{law.text}</h1>
       <p><strong>Obey it, or break it and get arrested. You can share either one.</strong></p>
-      <p>{law.by ? `Decreed by ${law.by}` : "Chosen by the AI"}</p>
+      <p>
+        {law.by
+          ? `Decreed by ${law.by}`
+          : state.reign
+            ? "Set by the palace"
+            : "Set by the palace until a ruler takes over"}
+      </p>
       <p className="small">
         Next law in <time className="clock">{countdown(nextLawAt - now)}</time>
       </p>

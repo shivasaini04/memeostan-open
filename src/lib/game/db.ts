@@ -27,6 +27,7 @@ export interface MemeDoc {
   lawValue: string;
   reignId: string | null; // reign it was posted under
   hasImage: boolean;
+  official?: boolean; // starter meme: no crown votes, no reign
 }
 export interface ImageDoc { _id: string; data: Binary; type: string }
 export interface VoteDoc { memeId: string; uid: string; ip: string; createdAt: number }
@@ -77,6 +78,7 @@ export async function gameDb() {
     const indexes = Promise.all([
       c.memes.createIndex({ week: 1, captionKey: 1 }, { unique: true }),
       c.memes.createIndex({ createdAt: -1 }),
+      c.memes.createIndex({ uid: 1, createdAt: -1 }),
       c.memes.createIndex({ week: 1, crownVotes: -1, createdAt: 1 }),
       c.memes.createIndex({ reignId: 1, verdict: 1, upvotes: -1, createdAt: 1 }),
       c.votes.createIndex({ memeId: 1, uid: 1 }, { unique: true }),

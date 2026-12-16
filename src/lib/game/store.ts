@@ -19,6 +19,7 @@ const view = (m: MemeDoc, uid: string | null, voted: boolean): MemeView => ({
   law: m.law,
   lawKind: m.lawKind,
   lawValue: m.lawValue,
+  official: !!m.official,
   mine: m.uid === uid,
   voted,
 });
@@ -43,6 +44,12 @@ export async function getState(uid: string | null): Promise<GameState> {
   const todays = decrees.find((l) => l._id === today);
   const tomorrows = decrees.find((l) => l._id === tomorrow);
   const needed = revoltVotes();
+  let flagMemeId = reign?.flagMemeId ?? null;
+  if (reign?.via === "founding" && !flagMemeId) {
+    // The founder has no winning meme: fly their latest picture.
+    const latest = await db.memes.findOne({ uid: reign.rulerUid!, hasImage: true }, { sort: { createdAt: -1, _id: -1 } });
+    flagMemeId = latest?._id ?? null;
+  }
   const alive = player?.lastPostDay === today || player?.lastPostDay === dayOf(t - DAY_MS);
 
   return {
@@ -57,7 +64,7 @@ export async function getState(uid: string | null): Promise<GameState> {
           rulerName: reign.rulerName,
           startedAt: reign.startedAt,
           endsAt: reign.endsAt,
-          flagMemeId: reign.flagMemeId,
+          flagMemeId,
           via: reign.via,
         }
       : null,

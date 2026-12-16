@@ -41,7 +41,10 @@ function Meme({ meme, now, reign, onState }: { meme: MemeView; now: number; reig
   return (
     <li className="card">
       <p className="meta">
-        <strong>{meme.mine ? `${meme.author} (you)` : meme.author}</strong>
+        <span>
+          <strong>{meme.mine ? `${meme.author} (you)` : meme.author}</strong>
+          {meme.official && <span className="official">official</span>}
+        </span>
         <a href={`/m/${meme.id}`}>{ago(now - meme.createdAt)}</a>
       </p>
       <p className="caption">{meme.caption}</p>

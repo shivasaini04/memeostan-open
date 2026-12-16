@@ -5,7 +5,7 @@ import { POST as postRoute } from "../../app/api/game/post/route";
 import { POST as upvoteRoute } from "../../app/api/game/upvote/route";
 import { GET as imageRoute } from "../../app/api/meme/[id]/image/route";
 import { connectToDatabase } from "../mongodb";
-import { crown, createPost, recordShare, decree, deleteMeme, upvote } from "./actions";
+import { crown, createPost, recordShare, seed, decree, deleteMeme, upvote } from "./actions";
 import { aiLaw, judge, parseLaw, PREPARED } from "./laws";
 import { getMeme, getMemeImage, getState } from "./store";
 import { hasSlur, isAbusive } from "./words";
@@ -147,6 +147,54 @@ describe("share text and stats", () => {
     expect(days).toHaveLength(14);
     expect(days[0]).toMatchObject({ visitors: 2, posters: 2, returningPosters: 1, shares: 1 });
     expect(days[1]).toMatchObject({ visitors: 1, posters: 1, returningPosters: 0, shares: 0 });
+  });
+});
+
+describe("official memes", () => {
+  const png = Buffer.from("89504e470d0a1a0a0000", "hex");
+
+  it("are labelled and judged, but never crown, revolt or count", async () => {
+    process.env.MEMEOSTAN_REVOLT_VOTES = "1";
+    await crown(uid(1));
+    const { meme } = await seed("Royal Goat", { caption: await caption(true), image: png });
+    expect(meme).toMatchObject({ official: true, author: "Royal Goat", verdict: "GUILTY", mine: false });
+    await vote(2, meme.id);
+    await recordShare("a", meme.id);
+    expect((await getState(null)).reign!.via).toBe("founding");
+    expect((await getState(null)).revolution!.upvotesSoFar).toBe(0);
+    expect((await dailyStats())[0]).toMatchObject({ posters: 0, shares: 0 });
+    t = MONDAY + WEEK;
+    expect((await getState(null)).reign).toBeNull();
+    await deleteMeme(null, meme.id);
+    expect(await getMeme(meme.id)).toBeNull();
+  });
+
+  it("need the admin key", async () => {
+    process.env.ADMIN_KEY = "sesame";
+    const body = new FormData();
+    body.set("op", "seed");
+    body.set("name", "Tax Pigeon");
+    body.set("caption", "mine now");
+    body.set("image", new Blob([png]), "a.png");
+    const call = (key: string) =>
+      adminRoute(new Request("http://x/api/admin", { method: "POST", body, headers: { "x-admin-key": key } }));
+    expect((await call("wrong")).status).toBe(403);
+    expect((await (await call("sesame")).json()).meme.official).toBe(true);
+    delete process.env.ADMIN_KEY;
+  });
+});
+
+describe("founding flag", () => {
+  it("is the founder's latest meme with a picture", async () => {
+    const png = Buffer.from("89504e470d0a1a0a0000", "hex");
+    await crown(uid(1));
+    expect((await getState(null)).reign!.flagMemeId).toBeNull();
+    await createPost(uid(1), "a", { caption: "one", image: png });
+    t += 1000;
+    const { meme } = await createPost(uid(1), "a", { caption: "two", image: png });
+    t += 1000;
+    await post(1, "words only");
+    expect((await getState(null)).reign!.flagMemeId).toBe(meme.id);
   });
 });
 

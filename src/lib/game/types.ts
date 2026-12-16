@@ -7,7 +7,7 @@ export interface Law {
   kind: LawKind;
   value: string; // word, letter, or number as string
   text: string; // human sentence, e.g. 'Every meme must mention "potato".'
-  by: string | null; // ruler name, null = chosen by the AI
+  by: string | null; // ruler name, null = set by the palace
 }
 
 export interface Reign {
@@ -15,7 +15,7 @@ export interface Reign {
   rulerName: string;
   startedAt: number;
   endsAt: number; // next Monday 00:00 UTC
-  flagMemeId: string | null; // the meme that won the crown
+  flagMemeId: string | null; // the winning meme; founding: the ruler's latest picture
   via: "election" | "revolution" | "founding";
 }
 
@@ -30,6 +30,7 @@ export interface MemeView {
   law: string; // text of the law it was judged under
   lawKind: LawKind;
   lawValue: string;
+  official: boolean; // a starter character, not a real player
   mine: boolean;
   voted: boolean;
 }
@@ -53,4 +54,5 @@ export interface GameState {
 //   POST /api/game/share   {memeId}     -> { ok: true }          counts a share
 //   GET  /api/meme/[id]/image           -> image bytes
 //   POST /api/admin        header x-admin-key, {op:"delete",memeId} | {op:"crown"}  (crown = caller's cookie becomes ruler)
+//                                         | multipart op=seed, name, caption, image -> { meme: MemeView }
 //                                         | {op:"stats"} -> { days: DayStats[] } (see stats.ts)

@@ -54,7 +54,9 @@ async function takeSlot(ip: string): Promise<() => Promise<unknown>> {
   return () => rate.updateOne({ _id: ip }, { $pull: { hits: { n } } });
 }
 
-export async function createPost(uid: string, ip: string, input: { caption: unknown; image?: Buffer | null }) {
+type PostInput = { caption: unknown; image?: Buffer | null };
+
+function checkPost(input: PostInput) {
   const caption = typeof input.caption === "string" ? cleanCaption(input.caption) : "";
   if (isBlank(caption)) throw new GameError(400, "Write a caption.");
   if ([...caption].length > 200) throw new GameError(400, "Captions are 200 characters at most.");
@@ -63,19 +65,23 @@ export async function createPost(uid: string, ip: string, input: { caption: unkn
   if (image && image.length > MAX_IMAGE_BYTES) throw new GameError(413, "That picture is too big (300KB max).");
   const type = image ? imageType(image) : null;
   if (image && !type) throw new GameError(400, "Pictures must be JPEG, PNG or WebP.");
+  return { caption, image, type };
+}
 
+/** Judges a checked post under today's law and stores it. */
+async function publish(
+  { caption, image, type }: ReturnType<typeof checkPost>,
+  by: { uid: string; author: string; official?: boolean },
+): Promise<string> {
   const db = await gameDb();
-  const refund = await takeSlot(ip);
   const id = randomBytes(12).toString("hex");
-  const player = await ensurePlayer(uid);
-  const { law, reign, now: t } = await getState(uid);
+  const { law, reign, now: t } = await getState(null);
   try {
     // The image goes first so a meme is never visible without its picture.
     if (image) await db.images.insertOne({ _id: id, data: new Binary(image), type: type! });
     await db.memes.insertOne({
       _id: id,
-      uid,
-      author: player.name,
+      ...by,
       caption,
       captionKey: captionKey(caption),
       week: weekStart(t),
@@ -86,15 +92,32 @@ export async function createPost(uid: string, ip: string, input: { caption: unkn
       law: law.text,
       lawKind: law.kind,
       lawValue: law.value,
-      reignId: reign?.id ?? null,
+      // Official memes belong to no reign, so they never feed a revolution.
+      reignId: by.official ? null : (reign?.id ?? null),
       hasImage: !!image,
     });
   } catch (err) {
-    await Promise.all([db.images.deleteOne({ _id: id }), refund()]);
+    await db.images.deleteOne({ _id: id });
     if (isDuplicate(err)) throw new GameError(409, "Someone already posted that caption this week.");
     throw err;
   }
+  return id;
+}
 
+export async function createPost(uid: string, ip: string, input: PostInput) {
+  const post = checkPost(input);
+  const refund = await takeSlot(ip);
+  const player = await ensurePlayer(uid);
+  let id: string;
+  try {
+    id = await publish(post, { uid, author: player.name });
+  } catch (err) {
+    await refund();
+    throw err;
+  }
+
+  const db = await gameDb();
+  const t = now();
   const today = dayOf(t);
   await db.players.updateOne({ _id: uid }, [
     {
@@ -117,6 +140,14 @@ export async function createPost(uid: string, ip: string, input: { caption: unkn
   return { state, meme: state.memes.find((m) => m.id === id) ?? { ...(await getMeme(id))!, mine: true } };
 }
 
+/** A starter meme under a character name. No cookie can ever hold this uid. */
+export async function seed(name: unknown, input: PostInput) {
+  const author = typeof name === "string" ? cleanCaption(name) : "";
+  if (isBlank(author) || [...author].length > 40 || hasSlur(author)) throw new GameError(400, "Give the character a name.");
+  const id = await publish(checkPost(input), { uid: "official", author, official: true });
+  return { meme: (await getMeme(id))! };
+}
+
 export async function upvote(uid: string, ip: string, memeId: unknown) {
   const db = await gameDb();
   await currentReign(); // settle last week's election before any new vote lands
@@ -134,7 +165,7 @@ export async function upvote(uid: string, ip: string, memeId: unknown) {
   await ensurePlayer(uid);
   await db.memes.updateOne(
     { _id: meme._id },
-    { $inc: { upvotes: 1, crownVotes: weekStart(t) === meme.week ? 1 : 0 } },
+    { $inc: { upvotes: 1, crownVotes: !meme.official && weekStart(t) === meme.week ? 1 : 0 } },
   );
   return { state: await getState(uid) };
 }
@@ -161,8 +192,9 @@ export async function decree(uid: string, kind: unknown, value: unknown) {
 }
 
 export async function recordShare(ip: string, memeId: unknown) {
-  if (typeof memeId !== "string" || !(await getMeme(memeId))) throw new GameError(404, "No such meme.");
-  await record("share", `${ip}:${memeId}`);
+  const meme = typeof memeId === "string" ? await getMeme(memeId) : null;
+  if (!meme) throw new GameError(404, "No such meme.");
+  if (!meme.official) await record("share", `${ip}:${meme.id}`);
   return { ok: true };
 }
 

@@ -138,6 +138,7 @@ textarea { resize: vertical; }
 .meta a { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; min-height: 44px; min-width: 44px; font-size: 0.875rem; }
 .caption { font-size: 1.125rem; white-space: pre-wrap; }
 .tag { padding: 4px 10px; border: 2px solid var(--ink); border-radius: 8px; }
+.official { margin-left: 8px; padding: 2px 8px; border: 2px solid var(--ink); border-radius: 8px; font-size: 0.8rem; font-weight: 700; text-transform: uppercase; }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
