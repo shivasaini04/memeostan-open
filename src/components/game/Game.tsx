@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { GameState, MemeView } from "@/lib/game/types";
 import { api } from "./client";
 import RulerCard from "./RulerCard";
+import NewsCard from "./NewsCard";
 import LawCard from "./LawCard";
 import DecreeForm from "./DecreeForm";
 import PostBox from "./PostBox";
@@ -105,6 +106,7 @@ export default function Game({ initial }: { initial: GameState | null }) {
                   }}
                 />
                 {verdict && <VerdictCard key={verdict.id} meme={verdict} />}
+                <NewsCard news={state.news} />
               </div>
               <Feed memes={state.memes} now={now} reign={state.reign} onState={apply} />
             </div>

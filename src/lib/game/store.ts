@@ -2,6 +2,7 @@
 
 import { gameDb, type LawDoc, type MemeDoc } from "./db";
 import { palaceLaw } from "./laws";
+import { headlines } from "./news";
 import { currentReign, revoltVotes, tally } from "./reign";
 import { DAY_MS, dayOf, nextMidnight, now } from "./time";
 import type { GameState, Law, MemeView } from "./types";
@@ -49,6 +50,9 @@ export async function getState(uid: string | null): Promise<GameState> {
     const latest = await db.memes.findOne({ uid: reign.rulerUid!, hasImage: true }, { sort: { createdAt: -1, _id: -1 } });
     flagMemeId = latest?._id ?? null;
   }
+  const law = todays ? fromDoc(todays) : palaceLaw(today);
+  const brink = !!reign && revoltVotes() - (rebel - loyal) === 1;
+  const news = await headlines({ reign, brink, law, tomorrow: tomorrows });
   const alive = player?.lastPostDay === today || player?.lastPostDay === dayOf(t - DAY_MS);
 
   return {
@@ -67,9 +71,10 @@ export async function getState(uid: string | null): Promise<GameState> {
           via: reign.via,
         }
       : null,
-    law: todays ? fromDoc(todays) : palaceLaw(today),
+    law,
     nextLaw: tomorrows ? fromDoc(tomorrows) : null,
     sides: { ...sides, needed: revoltVotes() },
+    news,
     memes: memes.map((m) => view(m, uid, voted.has(m._id))),
   };
 }

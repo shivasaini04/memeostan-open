@@ -21,7 +21,7 @@ Contract: `src/lib/game/types.ts`.
 - Behind Caddy: client IP is the LAST entry of X-Forwarded-For.
 
 ## Screen (phone first, 390px)
-Top to bottom: one-line header; ruler card (name, flag meme, days left, Loyalists vs Rebels bar with how many more rebel upvotes topple the ruler); TODAY'S DECREE big, countdown to the next; post box (caption, add picture, Obey, Rebel); side card after posting with Share; meme feed with upvote. Ruler additionally sees "Decree for tomorrow". Empty throne: "The throne is empty. Most upvoted meme this week takes it."
+Top to bottom: one-line header; ruler card (name, flag meme, days left, Loyalists vs Rebels bar with how many more rebel upvotes topple the ruler); "Today in Memeostan" (the three latest real events: a ruler taking the throne or falling, today's and tomorrow's decree, rebels one upvote from winning; derived from reigns and decrees, no counts, no official memes); TODAY'S DECREE big, countdown to the next; post box (caption, add picture, Obey, Rebel); side card after posting with Share; meme feed with upvote. Ruler additionally sees "Decree for tomorrow". Empty throne: "The throne is empty. Most upvoted meme this week takes it."
 One card style, two fonts, readable body text, targets >=44px, no ticker, stickers or boot screen.
 
 ## Share

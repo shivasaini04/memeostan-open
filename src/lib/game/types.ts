@@ -41,6 +41,7 @@ export interface GameState {
   // Upvotes on each side, official and the ruler's own memes excluded: this reign's, or
   // today's when the throne is empty. The ruler falls when rebel - loyal >= needed.
   sides: { loyal: number; rebel: number; needed: number };
+  news: string[]; // up to 3 headlines of real events, latest first
   memes: MemeView[]; // newest first, max 50
 }
 

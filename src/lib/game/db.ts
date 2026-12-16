@@ -36,6 +36,7 @@ export interface LawDoc {
   text?: string; // missing on laws from before decrees; those are ignored
   by: string;
   reignId: string;
+  at?: number; // when it was decreed
 }
 /** A week's thrones in order. rulerUid null records that nobody won. */
 export interface ReignDoc {

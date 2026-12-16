@@ -355,6 +355,41 @@ describe("loyalists vs rebels", () => {
   });
 });
 
+describe("today in memeostan", () => {
+  it("reports the three latest real events", async () => {
+    const palace = `Today’s decree from the palace: “${palaceLaw("2027-01-04").text}”`;
+    await seed("Royal Goat", { caption: "official", side: "rebel" });
+    expect((await getState(null)).news).toEqual([palace]);
+
+    await crown(uid(1));
+    const king = (await getState(uid(1))).me!.name;
+    t += 1000;
+    await decree(uid(1), "Praise me.");
+    expect((await getState(null)).news).toEqual([
+      `${king} has decreed for tomorrow: “Praise me.”`,
+      `${king} took the throne as first dictator.`,
+      palace,
+    ]);
+
+    const rebel = await post(2, "never", "rebel");
+    await vote(3, rebel.id);
+    await vote(4, rebel.id);
+    expect((await getState(null)).news[0]).toBe(`Rebels are 1 upvote from toppling ${king}.`);
+    t += 1000;
+    await vote(5, rebel.id);
+    const { news } = await getState(null);
+    expect(news).toHaveLength(3);
+    expect(news[0]).toBe(`${king} has fallen. Long live ${rebel.author}!`);
+  });
+
+  it("announces an election when the week turns", async () => {
+    const meme = await post(1);
+    await vote(2, meme.id);
+    t = MONDAY + WEEK + 3 * 3_600_000;
+    expect((await getState(null)).news[0]).toBe(`${meme.author} won the throne by election.`);
+  });
+});
+
 describe("routes", () => {
   const url = "http://memeostan.test/api";
   const form = (text: string, extra: Record<string, string> = {}) => {

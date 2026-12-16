@@ -182,7 +182,7 @@ export async function decree(uid: string, input: unknown) {
     // Once per reign: a new ruler may replace an overthrown ruler's decree.
     await db.laws.replaceOne(
       { _id: dayOf(now() + DAY_MS), $or: [{ reignId: { $ne: reign._id } }, { text: { $exists: false } }] },
-      { text, by: reign.rulerName, reignId: reign._id },
+      { text, by: reign.rulerName, reignId: reign._id, at: now() },
       { upsert: true },
     );
   } catch (err) {
