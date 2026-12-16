@@ -7,7 +7,7 @@ import { api, shrinkImage } from "./client";
 // The cartoon characters in public/stickers.
 const STICKERS = ["potato", "naps", "goat", "pigeon", "police"];
 
-export default function PostBox({ onPosted }: { onPosted: (s: GameState, m: MemeView) => void }) {
+export default function PostBox({ onPosted }: { onPosted: (s: GameState, m: MemeView, moved: boolean) => void }) {
   const [caption, setCaption] = useState("");
   const [image, setImage] = useState<Blob | null>(null);
   const [preview, setPreview] = useState("");
@@ -89,10 +89,10 @@ export default function PostBox({ onPosted }: { onPosted: (s: GameState, m: Meme
     form.set("side", side);
     if (image) form.set("image", image, "meme.jpg");
     try {
-      const { state, meme } = await api<{ state: GameState; meme: MemeView }>("/api/game/post", { method: "POST", body: form });
+      const { state, meme, moved } = await api<{ state: GameState; meme: MemeView; moved: boolean }>("/api/game/post", { method: "POST", body: form });
       setCaption("");
       clearImage();
-      onPosted(state, meme);
+      onPosted(state, meme, moved);
     } catch (err) {
       setError((err as Error).message);
     } finally {

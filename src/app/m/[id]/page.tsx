@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { decreeLabel } from "@/components/game/client";
+import ShareButton from "@/components/game/ShareButton";
 import { getMeme, getState } from "@/lib/game/store";
 import { SITE_URL, clamp } from "../share";
 import styles from "./share.module.css";
@@ -75,6 +76,7 @@ export default async function SharePage({ params }: Props) {
             <span className={`tag ${rebel ? "red" : "green"} ${styles.side}`}>{meme.side}</span>
           </div>
           <Upvote meme={meme} />
+          <ShareButton meme={meme} className="btn plain" />
         </article>
 
         <section className="card purple">

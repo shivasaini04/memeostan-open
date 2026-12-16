@@ -39,8 +39,9 @@ export interface GameState {
   reign: Reign | null; // null = empty throne
   law: Law;
   nextLaw: Law | null; // set only if the ruler already decreed it
-  // Upvotes on each side, official and the ruler's own memes excluded: this reign's, or
-  // today's when the throne is empty. The ruler falls when rebel - loyal >= needed.
+  // Points on each side: one per upvote, and one for each player's first meme. Official
+  // and the ruler's own memes excluded: this reign's, or today's when the throne is
+  // empty. The ruler falls when rebel - loyal >= needed.
   sides: { loyal: number; rebel: number; needed: number };
   news: string[]; // up to 3 headlines of real events, latest first
   memes: MemeView[]; // today (UTC) only, newest first, max 50
@@ -49,7 +50,7 @@ export interface GameState {
 
 // HTTP API (JSON). Errors: { error: string } with 4xx. Writes return the fresh GameState.
 //   GET  /api/game                      -> GameState
-//   POST /api/game/post    multipart: caption, side (loyal|rebel), image? -> { state: GameState, meme: MemeView }
+//   POST /api/game/post    multipart: caption, side (loyal|rebel), image? -> { state, meme, moved: boolean (it scored a point) }
 //   POST /api/game/upvote  {memeId}     -> { state: GameState }
 //   POST /api/game/decree  {text}       -> { state: GameState }   ruler only, sets TOMORROW's decree
 //   POST /api/game/share   {memeId}     -> { ok: true }          counts a share

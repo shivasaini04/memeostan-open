@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { GameState, MemeView } from "@/lib/game/types";
 import { decreeLabel, postJson } from "./client";
+import ShareButton from "./ShareButton";
 
 function ago(ms: number) {
   const m = Math.floor(ms / 60_000);
@@ -64,6 +65,7 @@ function Meme({ meme, now, today, onState }: { meme: MemeView; now: number; toda
           </button>
         </span>
       </div>
+      {meme.mine && <ShareButton meme={meme} className="btn plain" />}
     </li>
   );
 }

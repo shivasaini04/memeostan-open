@@ -153,6 +153,7 @@ textarea { resize: vertical; }
 .race a { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; text-decoration: none; border-top: 1px solid var(--ink); }
 .race a > strong { flex: none; white-space: nowrap; }
 .race-who { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.share-note { width: 100%; font-weight: 700; }
 .tag { padding: 4px 10px; border: 2px solid var(--ink); border-radius: 8px; }
 .official { margin-left: 8px; padding: 2px 8px; border: 2px solid var(--ink); border-radius: 8px; font-size: 0.8rem; font-weight: 700; text-transform: uppercase; }
 

@@ -20,7 +20,7 @@ function Flag({ id, state }: { id: string; state: GameState }) {
   );
 }
 
-/** Loyalists against rebels: upvotes pull the rope. */
+/** Loyalists against rebels: upvotes and newcomers pull the rope. */
 function TugOfWar({ state }: { state: GameState }) {
   const { loyal, rebel, needed } = state.sides;
   const share = loyal + rebel ? (100 * loyal) / (loyal + rebel) : 50;
@@ -29,17 +29,17 @@ function TugOfWar({ state }: { state: GameState }) {
     <div className="tug">
       <p className="tug-row">
         <span>Loyalists {loyal}</span>
-        <span>{rebel} Rebels</span>
+        <span>Rebels {rebel}</span>
       </p>
-      <div className="meter" role="img" aria-label={`Loyalists ${loyal} upvotes, Rebels ${rebel} upvotes`}>
+      <div className="meter" role="img" aria-label={`Loyalists ${loyal} points, Rebels ${rebel} points`}>
         <div style={{ width: `${share}%` }} />
       </div>
       <p className="small">
         {state.reign
-          ? `${more} more rebel ${more === 1 ? "upvote" : "upvotes"} and ${state.me?.isRuler ? "you fall" : "the ruler falls"}.`
+          ? `${more} more rebel ${more === 1 ? "point" : "points"} and ${state.me?.isRuler ? "you fall" : "the ruler falls"}.`
           : "Today’s two sides."}{" "}
-        Official memes don’t count.
       </p>
+      <p className="small">An upvote or a player’s first meme is 1 point. Official memes don’t count.</p>
     </div>
   );
 }

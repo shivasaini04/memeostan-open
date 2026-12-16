@@ -318,16 +318,60 @@ describe("rollover", () => {
 });
 
 describe("loyalists vs rebels", () => {
-  it("shows today's sides while the throne is empty", async () => {
+  const sides = async () => (await getState(null)).sides;
+
+  it("scores a player's first meme and every upvote, also while the throne is empty", async () => {
     const rebel = await post(1, "no", "rebel");
+    t += 1000;
+    await post(1, "no again", "rebel");
+    await post(1, "fine then", "loyal");
     const loyal = await post(2);
-    for (const n of [3, 4, 5]) await vote(n, rebel.id);
+    expect(await sides()).toEqual({ loyal: 1, rebel: 1, needed: 3 });
+    for (const n of [3, 4]) await vote(n, rebel.id);
     await vote(3, loyal.id);
-    const state = await getState(null);
-    expect(state.reign).toBeNull();
-    expect(state.sides).toEqual({ loyal: 1, rebel: 3, needed: 3 });
+    expect(await sides()).toEqual({ loyal: 2, rebel: 3, needed: 3 });
+    expect((await getState(null)).reign).toBeNull();
     t += DAY_MS;
-    expect((await getState(null)).sides).toEqual({ loyal: 0, rebel: 0, needed: 3 });
+    expect(await sides()).toEqual({ loyal: 0, rebel: 0, needed: 3 });
+    await post(1, "new day", "rebel");
+    expect(await sides()).toEqual({ loyal: 0, rebel: 1, needed: 3 });
+  });
+
+  it("says whether a post moved the bar", async () => {
+    const send = (who: number, caption: string) => createPost(uid(who), `ip${who}`, { caption, side: "rebel" });
+    expect((await send(2, "first")).moved).toBe(true);
+    t += 1000;
+    expect((await send(2, "second")).moved).toBe(false);
+    await crown(uid(1));
+    expect((await send(2, "first of the reign")).moved).toBe(true);
+    expect((await send(1, "the ruler")).moved).toBe(false);
+    expect((await sides()).rebel).toBe(1);
+  });
+
+  it("gives no point for memes from before the rule, so shipping it cannot topple anyone", async () => {
+    await crown(uid(1));
+    const { db } = await testDb();
+    for (const n of [2, 3]) await post(n, `old ${n}`, "rebel");
+    await db.collection("g_memes").updateMany({}, { $unset: { point: "" } });
+    expect(await sides()).toEqual({ loyal: 0, rebel: 0, needed: 3 });
+    t += 1000;
+    expect((await createPost(uid(2), "x", { caption: "later", side: "rebel" })).moved).toBe(false);
+    expect((await sides()).rebel).toBe(0);
+  });
+
+  it("overthrows from posts alone, once, and the earliest rebel meme wins a tie", async () => {
+    await crown(uid(1));
+    const first = await post(2, "one", "rebel");
+    t += 1000;
+    await post(3, "two", "rebel");
+    expect((await getState(null)).reign!.via).toBe("founding");
+    t += 1000;
+    const results = await Promise.all([4, 5, 6, 7].map((n) => post(n, `rush ${n}`, "rebel")));
+    expect(results).toHaveLength(4);
+    const state = await getState(uid(2));
+    expect(state.reign).toMatchObject({ via: "revolution", flagMemeId: first.id });
+    expect(state.me!.isRuler).toBe(true);
+    expect(await (await testDb()).db.collection("g_reigns").countDocuments()).toBe(3);
   });
 
   it("overthrows the ruler when rebels lead by enough, once", async () => {
@@ -335,15 +379,18 @@ describe("loyalists vs rebels", () => {
     await crown(uid(1));
     const rulers = await post(1, "my own", "rebel");
     const loyal = await post(2);
+    const loyal2 = await post(10);
     const rebel = await post(3, "never", "rebel");
     const other = await post(4, "nope", "rebel");
     for (const m of [early, rulers]) await vote(9, m.id);
-    expect((await getState(null)).sides).toEqual({ loyal: 0, rebel: 0, needed: 3 });
+    expect(await sides()).toEqual({ loyal: 2, rebel: 2, needed: 3 });
     await vote(6, loyal.id);
+    await vote(6, loyal2.id);
     await vote(6, other.id);
-    expect((await vote(6, rebel.id)).state.sides).toEqual({ loyal: 1, rebel: 2, needed: 3 });
+    expect((await vote(6, rebel.id)).state.sides).toEqual({ loyal: 4, rebel: 4, needed: 3 });
     await vote(7, rebel.id);
-    // Three rebel upvotes, but the lead is only two.
+    await vote(11, rebel.id);
+    // Six rebel points, but the lead is only two.
     expect((await getState(null)).reign!.via).toBe("founding");
     await Promise.all([vote(8, rebel.id), getState(null), getState(null)]);
     const states = await Promise.all(Array.from({ length: 6 }, () => getState(uid(3))));
@@ -374,10 +421,9 @@ describe("today in memeostan", () => {
 
     const rebel = await post(2, "never", "rebel");
     await vote(3, rebel.id);
-    await vote(4, rebel.id);
-    expect((await getState(null)).news[0]).toBe(`Rebels are 1 upvote from toppling ${king}.`);
+    expect((await getState(null)).news[0]).toBe(`Rebels are 1 point from toppling ${king}.`);
     t += 1000;
-    await vote(5, rebel.id);
+    await vote(4, rebel.id);
     const { news } = await getState(null);
     expect(news).toHaveLength(3);
     expect(news[0]).toBe(`${king} has fallen. Long live ${rebel.author}!`);

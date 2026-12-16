@@ -19,8 +19,8 @@ const RULES: [string, string[]][] = [
     "If there is no decree from a ruler, the palace picks one.",
   ]],
   ["Loyalists vs Rebels", [
-    "Upvotes on loyal memes protect the ruler. Upvotes on rebel memes pull the ruler down.",
-    "When rebels lead by enough, the ruler falls. The bar shows how many more are needed.",
+    "An upvote gives that meme's side 1 point. So does your first meme of a reign.",
+    "Loyal points protect the ruler, rebel points pull the ruler down. When rebels lead by enough, the ruler falls.",
     "The rebel with the top meme rules until the week ends.",
   ]],
   ["Good to know", [

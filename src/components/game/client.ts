@@ -70,19 +70,23 @@ export function shareText(meme: MemeView): string {
   return `Memeostan decreed: “${meme.law}” ${end}`;
 }
 
-export async function share(meme: MemeView) {
+/** The phone's share sheet if there is one, else the link goes to the clipboard. */
+export async function share(meme: MemeView): Promise<{ copied: boolean; url: string } | null> {
   // Not awaited: the share sheet must open straight from the tap.
   void postJson("/api/game/share", { memeId: meme.id }).catch(() => {});
-  const text = shareText(meme);
   const url = `${window.location.origin}/m/${meme.id}`;
   if (navigator.share) {
     try {
-      await navigator.share({ text, url });
-      return;
+      await navigator.share({ text: shareText(meme), url });
+      return null;
     } catch (e) {
-      if ((e as Error).name === "AbortError") return; // user closed the sheet
+      if ((e as Error).name === "AbortError") return null; // user closed the sheet
     }
   }
-  const intent = `https://x.com/intent/post?${new URLSearchParams({ text, url })}`;
-  window.open(intent, "_blank", "noopener,noreferrer");
+  try {
+    await navigator.clipboard.writeText(url);
+    return { copied: true, url };
+  } catch {
+    return { copied: false, url };
+  }
 }

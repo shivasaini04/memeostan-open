@@ -28,6 +28,9 @@ export interface MemeDoc {
   reignId: string | null; // reign it was posted under
   hasImage: boolean;
   official?: boolean; // starter meme: no crown votes, no reign
+  // Its author's first meme of a reign is worth a point. Memes from before that rule
+  // lack this, so bringing the rule in could not move the bar by itself.
+  point?: boolean;
 }
 export interface ImageDoc { _id: string; data: Binary; type: string }
 export interface VoteDoc { memeId: string; uid: string; ip: string; createdAt: number }

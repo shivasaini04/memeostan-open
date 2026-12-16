@@ -46,17 +46,32 @@ async function latest(week: number): Promise<ReignDoc> {
   }
 }
 
-/** Upvotes per side on the matching memes. */
+/**
+ * Points per side on the matching memes: one for every upvote, and one for each
+ * player's first meme among them.
+ */
 export async function tally(match: Filter<MemeDoc>): Promise<{ loyal: number; rebel: number }> {
   const { memes } = await gameDb();
-  const rows = await memes
-    .aggregate<{ _id: MemeDoc["verdict"]; n: number }>([
+  const upvotes = (verdict: MemeDoc["verdict"]) => ({ $sum: { $cond: [{ $eq: ["$verdict", verdict] }, "$upvotes", 0] } });
+  const total = (side: string, verdict: MemeDoc["verdict"]) => ({
+    $sum: { $add: [side, { $cond: [{ $eq: ["$first", verdict] }, 1, 0] }] },
+  });
+  const [row] = await memes
+    .aggregate<{ loyal: number; rebel: number }>([
       { $match: { ...match, official: { $ne: true } } },
-      { $group: { _id: "$verdict", n: { $sum: "$upvotes" } } },
+      { $sort: { createdAt: 1, _id: 1 } },
+      {
+        $group: {
+          _id: "$uid",
+          first: { $first: { $cond: ["$point", "$verdict", null] } },
+          loyal: upvotes("COMPLIED"),
+          rebel: upvotes("GUILTY"),
+        },
+      },
+      { $group: { _id: null, loyal: total("$loyal", "COMPLIED"), rebel: total("$rebel", "GUILTY") } },
     ])
     .toArray();
-  const of = (verdict: MemeDoc["verdict"]) => rows.find((r) => r._id === verdict)?.n ?? 0;
-  return { loyal: of("COMPLIED"), rebel: of("GUILTY") };
+  return { loyal: row?.loyal ?? 0, rebel: row?.rebel ?? 0 };
 }
 
 export async function currentReign(): Promise<{ reign: ReignDoc | null; loyal: number; rebel: number }> {

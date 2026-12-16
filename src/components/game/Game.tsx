@@ -17,7 +17,7 @@ const POLL_MS = 20_000;
 export default function Game({ initial }: { initial: GameState | null }) {
   const [state, setState] = useState(initial);
   const [loadError, setLoadError] = useState("");
-  const [verdict, setVerdict] = useState<MemeView | null>(null);
+  const [verdict, setVerdict] = useState<{ meme: MemeView; moved: boolean } | null>(null);
   // Starts at server time so the first client render matches the HTML.
   const [now, setNow] = useState(initial?.now ?? 0);
   const [skew, setSkew] = useState(0);
@@ -101,12 +101,12 @@ export default function Game({ initial }: { initial: GameState | null }) {
                 <LawCard state={state} now={now} />
                 {me?.isRuler && <DecreeForm nextLaw={state.nextLaw} rulerName={state.reign?.rulerName ?? ""} onState={apply} />}
                 <PostBox
-                  onPosted={(next, meme) => {
+                  onPosted={(next, meme, moved) => {
                     apply(next);
-                    setVerdict(meme);
+                    setVerdict({ meme, moved });
                   }}
                 />
-                {verdict && <VerdictCard key={verdict.id} meme={verdict} />}
+                {verdict && <VerdictCard key={verdict.meme.id} {...verdict} />}
                 <RaceCard race={state.race} now={now} />
                 <NewsCard news={state.news} />
               </div>

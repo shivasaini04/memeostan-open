@@ -95,6 +95,7 @@ async function publish(
       // Official memes belong to no reign, so they never feed a revolution.
       reignId: by.official ? null : (reign?.id ?? null),
       hasImage: !!image,
+      point: !by.official,
     });
   } catch (err) {
     await db.images.deleteOne({ _id: id });
@@ -136,8 +137,19 @@ export async function createPost(uid: string, ip: string, input: PostInput) {
     },
   ]);
   await record("post", uid);
+  const moved = await scored(id, t);
   const state = await getState(uid);
-  return { state, meme: state.memes.find((m) => m.id === id) ?? (await getMeme(id, uid))! };
+  return { state, moved, meme: state.memes.find((m) => m.id === id) ?? (await getMeme(id, uid))! };
+}
+
+/** Did this meme itself move the bar: its author's first this reign (today, if no ruler). */
+async function scored(id: string, t: number): Promise<boolean> {
+  const db = await gameDb();
+  const meme = (await db.memes.findOne({ _id: id }))!;
+  const scope = meme.reignId ? { reignId: meme.reignId } : { createdAt: { $gte: Date.parse(dayOf(t)) } };
+  const first = await db.memes.findOne({ uid: meme.uid, ...scope }, { sort: { createdAt: 1, _id: 1 } });
+  const reign = meme.reignId ? await db.reigns.findOne({ _id: meme.reignId }) : null;
+  return first?._id === id && reign?.rulerUid !== meme.uid;
 }
 
 /** A starter meme under a character name. No cookie can ever hold this uid. */

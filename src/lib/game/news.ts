@@ -7,7 +7,7 @@ import type { Law } from "./types";
 
 interface Input {
   reign: ReignDoc | null;
-  brink: boolean; // one rebel upvote would topple the ruler
+  brink: boolean; // one more rebel point would topple the ruler
   law: Law;
   tomorrow: LawDoc | undefined;
 }
@@ -34,7 +34,7 @@ export async function headlines({ reign, brink, law, tomorrow }: Input): Promise
   events.push([midnight, `Today’s decree from ${law.by ?? "the palace"}: “${law.text}”`]);
   if (tomorrow) events.push([tomorrow.at ?? midnight, `${tomorrow.by} has decreed for tomorrow: “${tomorrow.text}”`]);
   // True right now, so it always leads.
-  if (brink) events.push([Infinity, `Rebels are 1 upvote from toppling ${reign!.rulerName}.`]);
+  if (brink) events.push([Infinity, `Rebels are 1 point from toppling ${reign!.rulerName}.`]);
 
   return events.sort((a, b) => b[0] - a[0]).slice(0, 3).map(([, text]) => text);
 }
