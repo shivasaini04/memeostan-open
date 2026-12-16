@@ -75,6 +75,7 @@ export default function Game({ initial }: { initial: GameState | null }) {
         ) : (
           <p className="who">Best meme takes the throne</p>
         )}
+        <a className="help-link" href="/help">Help</a>
       </header>
 
       <main className="page">
