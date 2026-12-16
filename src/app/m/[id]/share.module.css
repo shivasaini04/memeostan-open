@@ -1,0 +1,20 @@
+/* Colours, cards and fonts come from globals.css; only layout lives here. */
+.page {
+  max-width: 552px;
+}
+.home {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: none;
+}
+.caption {
+  font-size: 1.75rem;
+  white-space: pre-wrap;
+}
+.verdict {
+  font-size: 1.75rem;
+}
+a.button {
+  color: var(--ink);
+}

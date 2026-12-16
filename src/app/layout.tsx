@@ -1,24 +1,27 @@
 import type { Metadata } from "next";
+import { Lilita_One, Nunito_Sans } from "next/font/google";
+import { SITE_URL } from "./m/share";
 import "./globals.css";
-import NationWrapper from "@/components/NationWrapper";
+
+const display = Lilita_One({ weight: "400", subsets: ["latin"], variable: "--display" });
+const body = Nunito_Sans({ subsets: ["latin"], variable: "--body" });
+
+const title = "Memeostan: the best meme takes the throne";
+const description =
+  "A meme country. The ruler makes the law, you post a meme, the police judge it. No sign-up.";
 
 export const metadata: Metadata = {
-  title: "🌐 United Memeostan",
-  description:
-    "A brainrot nation that actually works. One World. One Meme.",
+  metadataBase: new URL(SITE_URL),
+  title,
+  description,
+  openGraph: { type: "website", siteName: "Memeostan", title, description },
+  twitter: { card: "summary_large_image", title, description },
 };
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <body>
-        <NationWrapper>{children}</NationWrapper>
-      </body>
+    <html lang="en" className={`${display.variable} ${body.variable}`}>
+      <body>{children}</body>
     </html>
   );
 }
-

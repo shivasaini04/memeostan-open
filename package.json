@@ -8,10 +8,6 @@
     "build": "next build",
     "start": "next start",
     "test": "vitest run",
-    "nation:reset": "node scripts/reset-nation.mjs",
-    "probe:enforcement": "node scripts/probe-enforcement.mjs",
-    "probe:legislation": "node scripts/probe-legislation.mjs",
-    "audit:coldstart": "node scripts/audit-coldstart.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

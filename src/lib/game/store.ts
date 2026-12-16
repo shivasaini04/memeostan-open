@@ -1,0 +1,83 @@
+// Reads. Writes live in actions.ts.
+
+import { gameDb, type LawDoc, type MemeDoc } from "./db";
+import { aiLaw, lawText } from "./laws";
+import { currentReign, revoltVotes } from "./reign";
+import { DAY_MS, dayOf, nextMidnight, now } from "./time";
+import type { GameState, Law, MemeView } from "./types";
+
+const fromDecree = ({ _id, kind, value, by }: LawDoc): Law => ({ day: _id, kind, value, by, text: lawText(kind, value) });
+
+const view = (m: MemeDoc, uid: string | null, voted: boolean): MemeView => ({
+  id: m._id,
+  author: m.author,
+  caption: m.caption,
+  imageUrl: m.hasImage ? `/api/meme/${m._id}/image` : null,
+  createdAt: m.createdAt,
+  upvotes: m.upvotes,
+  verdict: m.verdict,
+  law: m.law,
+  lawKind: m.lawKind,
+  lawValue: m.lawValue,
+  mine: m.uid === uid,
+  voted,
+});
+
+const isMemeId = (id: unknown): id is string => typeof id === "string" && /^[a-f0-9]{24}$/.test(id);
+
+export async function getState(uid: string | null): Promise<GameState> {
+  const db = await gameDb();
+  const t = now();
+  const today = dayOf(t);
+  const tomorrow = dayOf(t + DAY_MS);
+  const [{ reign, upvotes }, decrees, player, memes] = await Promise.all([
+    currentReign(),
+    db.laws.find({ _id: { $in: [today, tomorrow] } }).toArray(),
+    uid ? db.players.findOne({ _id: uid }) : null,
+    db.memes.find().sort({ createdAt: -1, _id: -1 }).limit(50).toArray(),
+  ]);
+  const votes = uid
+    ? await db.votes.find({ uid, memeId: { $in: memes.map((m) => m._id) } }).toArray()
+    : [];
+  const voted = new Set(votes.map((v) => v.memeId));
+  const todays = decrees.find((l) => l._id === today);
+  const tomorrows = decrees.find((l) => l._id === tomorrow);
+  const needed = revoltVotes();
+  const alive = player?.lastPostDay === today || player?.lastPostDay === dayOf(t - DAY_MS);
+
+  return {
+    now: t,
+    nextLawAt: nextMidnight(t),
+    me: player
+      ? { name: player.name, isRuler: reign?.rulerUid === uid, streak: alive ? (player.streak ?? 0) : 0 }
+      : null,
+    reign: reign
+      ? {
+          id: reign._id,
+          rulerName: reign.rulerName,
+          startedAt: reign.startedAt,
+          endsAt: reign.endsAt,
+          flagMemeId: reign.flagMemeId,
+          via: reign.via,
+        }
+      : null,
+    law: todays ? fromDecree(todays) : aiLaw(today),
+    nextLaw: tomorrows ? fromDecree(tomorrows) : null,
+    revolution: reign
+      ? { strength: Math.ceil(100 - (100 * upvotes) / needed), upvotesNeeded: needed, upvotesSoFar: upvotes }
+      : null,
+    memes: memes.map((m) => view(m, uid, voted.has(m._id))),
+  };
+}
+
+export async function getMeme(id: string): Promise<MemeView | null> {
+  if (!isMemeId(id)) return null;
+  const meme = await (await gameDb()).memes.findOne({ _id: id });
+  return meme ? view(meme, null, false) : null;
+}
+
+export async function getMemeImage(id: string): Promise<{ data: Buffer; type: string } | null> {
+  if (!isMemeId(id)) return null;
+  const image = await (await gameDb()).images.findOne({ _id: id });
+  return image ? { data: Buffer.from(image.data.buffer), type: image.type } : null;
+}
