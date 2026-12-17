@@ -1,0 +1,134 @@
+// Who rules each day. There is one g_throne document per UTC day, made on the first
+// read of that day from the votes of the day before. Its _id is the day, so when
+// many requests settle a day at once, one draw is stored and everyone reads that one.
+
+import { gameDb, isDuplicate, type BallotDoc, type ThroneDoc } from "./db";
+import { palaceLaw } from "./laws";
+import { ensurePlayer } from "./players";
+import { DAY_MS, dayAfter, dayOf, now, startOf } from "./time";
+
+/** Below this many votes in a day, the ruler stays whatever the split. */
+export function minVotes(): number {
+  const n = Number(process.env.MEMEOSTAN_MIN_VOTES);
+  return Number.isInteger(n) && n > 0 ? n : 3;
+}
+
+export async function count(day: string): Promise<{ obey: number; rebel: number }> {
+  const { ballots } = await gameDb();
+  const [obey, rebel] = await Promise.all([
+    ballots.countDocuments({ day, side: "obey" }),
+    ballots.countDocuments({ day, side: "rebel" }),
+  ]);
+  return { obey, rebel };
+}
+
+/** Whole percentages that never hide who is ahead, or that a side got any votes. */
+export function percent({ obey, rebel }: { obey: number; rebel: number }): { obey: number; rebel: number } {
+  if (!obey && !rebel) return { obey: 0, rebel: 0 };
+  let r = Math.round((100 * rebel) / (obey + rebel));
+  if (rebel > obey) r = Math.max(r, 51);
+  if (rebel < obey) r = Math.min(r, 49);
+  if (rebel) r = Math.max(r, 1);
+  if (obey) r = Math.min(r, 99);
+  return { obey: 100 - r, rebel: r };
+}
+
+/** Today's law is the ruler's own, so the vote can remove them. */
+export const atStake = (d: ThroneDoc) => !!d.rulerUid && d.lawUid === d.rulerUid;
+
+/** Today, after settling any days that ended since the last visit. */
+export async function today(): Promise<ThroneDoc> {
+  const { throne } = await gameDb();
+  for (;;) {
+    const day = dayOf(now());
+    const latest = await throne.findOne({}, { sort: { _id: -1 } });
+    if (latest && latest._id >= day) return latest;
+    const next = latest ? await close(latest, day) : await adopt(day);
+    try {
+      await throne.insertOne(next);
+    } catch (err) {
+      if (!isDuplicate(err)) throw err; // another request settled it; read theirs
+    }
+  }
+}
+
+/** Ends a day: works out who rules the next one, and under which law. */
+async function close(d: ThroneDoc, current: string): Promise<ThroneDoc> {
+  const { laws, ballots } = await gameDb();
+  const day = dayAfter(d._id);
+  const { obey, rebel } = await count(d._id);
+  const written = d.rulerUid ? await laws.findOne({ _id: day, uid: d.rulerUid }) : null;
+
+  let end: NonNullable<ThroneDoc["last"]>["end"];
+  if (!d.rulerUid) end = "drawn";
+  else if (atStake(d) && rebel > obey && obey + rebel >= minVotes()) end = "revolt";
+  else if (!written?.text && !d.partial) end = "asleep";
+  else if (!atStake(d)) end = "safe";
+  else end = rebel > obey ? "few" : "held";
+
+  let ruler: Pick<ThroneDoc, "rulerUid" | "rulerName" | "since"> = d;
+  if (end === "revolt" || end === "asleep" || end === "drawn") {
+    const [winner] = await ballots
+      .aggregate<BallotDoc>([
+        // Every voter has the same chance, whichever side they took.
+        { $match: { day: d._id, uid: { $ne: d.rulerUid } } },
+        { $sample: { size: 1 } },
+      ])
+      .toArray();
+    const since = startOf(day);
+    if (winner) ruler = { rulerUid: winner.uid, rulerName: (await ensurePlayer(winner.uid)).name, since };
+    else if (d.rulerUid) ruler = { rulerUid: null, rulerName: "", since };
+    // Still empty and nobody voted: nothing can have happened until today.
+    else return { _id: current, rulerUid: null, rulerName: "", since: startOf(current), ...palace(current) };
+  }
+
+  const stays = !!d.rulerUid && ruler.rulerUid === d.rulerUid;
+  return {
+    _id: day,
+    rulerUid: ruler.rulerUid,
+    rulerName: ruler.rulerName,
+    since: ruler.since,
+    // A fallen ruler's law falls with them.
+    ...(stays && written?.text ? { law: written.text, lawBy: d.rulerName, lawUid: d.rulerUid } : palace(day)),
+    last: { obey, rebel, end, rulerUid: d.rulerUid, ruler: d.rulerName, nextUid: ruler.rulerUid, next: ruler.rulerName },
+  };
+}
+
+const palace = (day: string) => ({ law: palaceLaw(day), lawBy: null, lawUid: null });
+
+/**
+ * The very first day. If the database is from before daily votes, its latest ruler
+ * stays on the throne and what rulers wrote for today and tomorrow still stands.
+ * Today is not a whole day under the new rules, so they cannot fall asleep tonight.
+ */
+async function adopt(day: string): Promise<ThroneDoc> {
+  const { oldReigns, laws } = await gameDb();
+  const reign = await oldReigns.findOne({}, { sort: { week: -1, seq: -1 } });
+  const law = await laws.findOne({ _id: day, text: { $exists: true } });
+  const author = law?.reignId ? await oldReigns.findOne({ _id: law.reignId }) : null;
+  if (reign?.rulerUid) {
+    await laws.updateOne({ _id: dayAfter(day), reignId: reign._id }, { $set: { uid: reign.rulerUid } });
+  }
+  return {
+    _id: day,
+    rulerUid: reign?.rulerUid ?? null,
+    rulerName: reign?.rulerName ?? "",
+    since: reign?.rulerUid ? reign.startedAt : startOf(day),
+    partial: true,
+    ...(law?.text ? { law: law.text, lawBy: law.by, lawUid: author?.rulerUid ?? null } : palace(day)),
+  };
+}
+
+/** Admin: this player rules from now on. Today's law stays, so votes already cast keep their meaning. */
+export async function enthrone(uid: string): Promise<void> {
+  const { throne } = await gameDb();
+  const { name } = await ensurePlayer(uid);
+  const d = await today();
+  await throne.updateOne(
+    { _id: d._id, rulerUid: { $ne: uid } },
+    { $set: { rulerUid: uid, rulerName: name, since: now(), partial: true, crowned: true } },
+  );
+}
+
+/** 1 on the first day of the rule. */
+export const ruleDay = (d: ThroneDoc) => Math.max(1, (startOf(d._id) - startOf(dayOf(d.since))) / DAY_MS + 1);

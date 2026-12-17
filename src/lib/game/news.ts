@@ -1,40 +1,50 @@
-// "Today in Memeostan": the three latest things that really happened, worked out
-// from the reigns and decrees. Nothing is logged just for this.
+// What happened on the throne, in words. All of it comes from the g_throne documents.
 
-import { gameDb, type LawDoc, type ReignDoc } from "./db";
-import { DAY_MS, now, weekStart } from "./time";
-import type { Law } from "./types";
+import { gameDb, type ThroneDoc } from "./db";
+import { percent } from "./throne";
 
-interface Input {
-  reign: ReignDoc | null;
-  brink: boolean; // one more rebel point would topple the ruler
-  law: Law;
-  tomorrow: LawDoc | undefined;
+/** How yesterday ended, or null if there is nothing to tell. */
+export function yesterday(d: ThroneDoc, uid: string | null): string | null {
+  const { last } = d;
+  if (!last) return null;
+  const votes = last.obey + last.rebel;
+  const you = !!uid && last.rulerUid === uid;
+  const stays = you ? "You stay" : `${last.ruler} stays`;
+
+  let what = "";
+  if (last.end === "revolt") what = you ? "You have fallen." : `${last.ruler} has fallen.`;
+  else if (last.end === "asleep") what = `${you ? "You" : last.ruler} fell asleep: no new law, no throne.`;
+  else if (last.end === "held") what = `${stays} on the throne.`;
+  else if (last.end === "few") what = `Too few votes to count, so ${you ? "you stay" : stays}.`;
+  else if (last.end === "safe") what = `It was not ${you ? "your" : "their"} law, so ${you ? "you stay" : stays}.`;
+
+  let next = "";
+  if (last.end === "revolt" || last.end === "asleep" || last.end === "drawn") {
+    if (!last.nextUid) next = "The throne is empty.";
+    else if (last.nextUid !== d.rulerUid) next = `${last.next} took the throne.`; // an admin crowned someone since
+    else next = last.nextUid === uid ? "You rule now." : `${last.next} rules now.`;
+  }
+  return [votes ? `${percent(last).rebel}% rebelled.` : "Nobody voted.", what, next].filter(Boolean).join(" ");
 }
 
-export async function headlines({ reign, brink, law, tomorrow }: Input): Promise<string[]> {
-  const { reigns } = await gameDb();
-  const t = now();
-  const midnight = Math.floor(t / DAY_MS) * DAY_MS;
-  const recent = await reigns
-    .find({ week: { $gte: weekStart(t) - 7 * DAY_MS }, rulerUid: { $ne: null } })
-    .sort({ week: -1, seq: -1 })
+/** The last three changes of ruler, latest first. */
+export async function history(): Promise<string[]> {
+  const { throne } = await gameDb();
+  const docs = await throne
+    .find({ $or: [{ "last.end": { $in: ["revolt", "asleep", "drawn"] } }, { crowned: true }] })
+    .sort({ _id: -1 })
+    .limit(3)
     .toArray();
-
-  const events: [at: number, text: string][] = recent.map((r) => {
-    // An election is recorded on the first visit but happens when the week turns.
-    if (r.via === "election") return [r.week, `${r.rulerName} won the throne by election.`];
-    if (r.via === "founding") return [r.startedAt, `${r.rulerName} took the throne as first dictator.`];
-    const fallen = recent.find((p) => p.week === r.week && p.seq === r.seq - 1);
-    return [
-      r.startedAt,
-      fallen ? `${fallen.rulerName} has fallen. Long live ${r.rulerName}!` : `${r.rulerName} seized the throne.`,
-    ];
-  });
-  events.push([midnight, `Today’s decree from ${law.by ?? "the palace"}: “${law.text}”`]);
-  if (tomorrow) events.push([tomorrow.at ?? midnight, `${tomorrow.by} has decreed for tomorrow: “${tomorrow.text}”`]);
-  // True right now, so it always leads.
-  if (brink) events.push([Infinity, `Rebels are 1 point from toppling ${reign!.rulerName}.`]);
-
-  return events.sort((a, b) => b[0] - a[0]).slice(0, 3).map(([, text]) => text);
+  return docs
+    .flatMap((d) => {
+      const lines: string[] = [];
+      const { last } = d;
+      if (d.crowned) lines.push(`${d.rulerName} was crowned by the palace.`);
+      const heir = last?.nextUid ? `${last.next} was drawn from the voters.` : "Nobody had voted, so the throne was empty.";
+      if (last?.end === "revolt") lines.push(`Rebels threw out ${last.ruler} with ${percent(last).rebel}%. ${heir}`);
+      if (last?.end === "asleep") lines.push(`${last.ruler} fell asleep and wrote no law. ${heir}`);
+      if (last?.end === "drawn") lines.push(`The throne was empty. ${heir}`);
+      return lines;
+    })
+    .slice(0, 3);
 }

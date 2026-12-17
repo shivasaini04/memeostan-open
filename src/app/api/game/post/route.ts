@@ -8,5 +8,5 @@ export const POST = (req: Request) =>
     const file = form.get("image");
     if (typeof file === "string" && file) throw new GameError(400, "Picture must be a file.");
     const image = file && typeof file !== "string" && file.size ? Buffer.from(await file.arrayBuffer()) : null;
-    return createPost(uid, ip, { caption: form.get("caption"), side: form.get("side"), image });
+    return createPost(uid, ip, { caption: form.get("caption"), image });
   });

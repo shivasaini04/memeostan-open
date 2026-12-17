@@ -6,9 +6,9 @@ import "./globals.css";
 const display = Lilita_One({ weight: "400", subsets: ["latin"], variable: "--display" });
 const body = Nunito_Sans({ subsets: ["latin"], variable: "--body" });
 
-const title = "Memeostan: the best meme takes the throne";
+const title = "Memeostan: obey or rebel?";
 const description =
-  "A meme country. The ruler makes a decree, you post a meme and pick a side: obey or rebel. No sign-up.";
+  "A random person rules the internet and makes one law a day. Everyone votes obey or rebel. If rebels win, the ruler is out, and the next ruler could be you.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

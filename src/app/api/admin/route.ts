@@ -18,7 +18,7 @@ export const POST = (req: Request) =>
       const file = form.get("image");
       if (form.get("op") !== "seed") throw new GameError(400, "Unknown op.");
       const image = file && typeof file !== "string" ? Buffer.from(await file.arrayBuffer()) : null;
-      return seed(form.get("name"), { caption: form.get("caption"), side: form.get("side"), image });
+      return seed(form.get("name"), form.get("side"), { caption: form.get("caption"), image });
     }
     const { op, memeId } = await readJson(req);
     if (op === "crown") return crown(uid);

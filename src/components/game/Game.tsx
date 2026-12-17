@@ -1,36 +1,41 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import type { GameState, MemeView } from "@/lib/game/types";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { GameState } from "@/lib/game/types";
 import { api } from "./client";
-import RulerCard from "./RulerCard";
-import NewsCard from "./NewsCard";
-import RaceCard from "./RaceCard";
-import LawCard from "./LawCard";
-import DecreeForm from "./DecreeForm";
-import PostBox from "./PostBox";
-import VerdictCard from "./VerdictCard";
+import CrownCard from "./CrownCard";
 import Feed from "./Feed";
+import PostBox from "./PostBox";
+import RulerCard from "./RulerCard";
+import VoteCard from "./VoteCard";
 
 const POLL_MS = 20_000;
 
 export default function Game({ initial }: { initial: GameState | null }) {
   const [state, setState] = useState(initial);
   const [loadError, setLoadError] = useState("");
-  const [verdict, setVerdict] = useState<{ meme: MemeView; moved: boolean } | null>(null);
   // Starts at server time so the first client render matches the HTML.
   const [now, setNow] = useState(initial?.now ?? 0);
   const [skew, setSkew] = useState(0);
 
-  // A slow poll must never overwrite the newer answer of a write.
+  const writes = useRef(0);
+
   const apply = useCallback((next: GameState) => {
     setSkew(next.now - Date.now());
     setState(prev => (prev && next.now < prev.now ? prev : next));
   }, []);
 
+  const commit = useCallback((next: GameState) => {
+    writes.current++;
+    apply(next);
+  }, [apply]);
+
   const refresh = useCallback(async () => {
+    // A poll from before a vote does not know about it, so its answer is dropped.
+    const before = writes.current;
     try {
-      apply(await api<GameState>("/api/game"));
+      const next = await api<GameState>("/api/game");
+      if (before === writes.current) apply(next);
       setLoadError("");
     } catch (e) {
       setLoadError((e as Error).message);
@@ -69,14 +74,7 @@ export default function Game({ initial }: { initial: GameState | null }) {
     <>
       <header className="top">
         <p className="brand">Memeostan</p>
-        {me ? (
-          <p className="who">
-            <span className="who-name">{me.name}</span>
-            {me.streak > 0 && <span> · {me.streak}-day streak</span>}
-          </p>
-        ) : (
-          <p className="who">Best meme takes the throne</p>
-        )}
+        {me && <p className="who">{me.name}</p>}
         <a className="help-link" href="/help">Help</a>
       </header>
 
@@ -97,20 +95,16 @@ export default function Game({ initial }: { initial: GameState | null }) {
             {loadError && <p className="error" role="alert">{loadError} Showing the last news we got.</p>}
             <div className="columns">
               <div className="column">
-                <RulerCard state={state} now={now} />
-                <LawCard state={state} now={now} />
-                {me?.isRuler && <DecreeForm nextLaw={state.nextLaw} rulerName={state.reign?.rulerName ?? ""} onState={apply} />}
-                <PostBox
-                  onPosted={(next, meme, moved) => {
-                    apply(next);
-                    setVerdict({ meme, moved });
-                  }}
-                />
-                {verdict && <VerdictCard key={verdict.meme.id} {...verdict} />}
-                <RaceCard race={state.race} now={now} />
-                <NewsCard news={state.news} />
+                {me?.isRuler ? (
+                  <CrownCard key={state.law.day} state={state} onState={commit} />
+                ) : (
+                  state.yesterday && <p className="card yesterday"><span><strong>Yesterday:</strong> {state.yesterday}</span></p>
+                )}
+                <VoteCard state={state} now={now} onState={commit} />
+                {me && (me.vote ?? (me.wroteLaw && "obey")) && <PostBox side={me.vote ?? "obey"} onPosted={commit} />}
+                <RulerCard {...state} />
               </div>
-              <Feed memes={state.memes} now={now} today={state.law.text} onState={apply} />
+              <Feed memes={state.memes} now={now} today={state.law.text} onState={commit} />
             </div>
           </>
         )}

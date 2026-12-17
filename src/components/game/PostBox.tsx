@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { GameState, MemeView } from "@/lib/game/types";
+import type { GameState, Side } from "@/lib/game/types";
 import { api, shrinkImage } from "./client";
 
 // The cartoon characters in public/stickers.
 const STICKERS = ["potato", "naps", "goat", "pigeon", "police"];
 
-export default function PostBox({ onPosted }: { onPosted: (s: GameState, m: MemeView, moved: boolean) => void }) {
+export default function PostBox({ side, onPosted }: { side: Side; onPosted: (s: GameState) => void }) {
   const [caption, setCaption] = useState("");
   const [image, setImage] = useState<Blob | null>(null);
   const [preview, setPreview] = useState("");
@@ -15,6 +15,7 @@ export default function PostBox({ onPosted }: { onPosted: (s: GameState, m: Meme
   const [shrinking, setShrinking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [posted, setPosted] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const pick = useRef(0); // ignores a slow resize that was replaced or removed
 
@@ -79,20 +80,19 @@ export default function PostBox({ onPosted }: { onPosted: (s: GameState, m: Meme
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    const side = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value;
-    if (!side) return;
     if (!caption.trim()) return setError("Write a caption first.");
     setBusy(true);
+    setPosted(false);
     setError("");
     const form = new FormData();
     form.set("caption", caption.trim());
-    form.set("side", side);
     if (image) form.set("image", image, "meme.jpg");
     try {
-      const { state, meme, moved } = await api<{ state: GameState; meme: MemeView; moved: boolean }>("/api/game/post", { method: "POST", body: form });
+      const { state } = await api<{ state: GameState }>("/api/game/post", { method: "POST", body: form });
       setCaption("");
       clearImage();
-      onPosted(state, meme, moved);
+      setPosted(true);
+      onPosted(state);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -101,15 +101,16 @@ export default function PostBox({ onPosted }: { onPosted: (s: GameState, m: Meme
   }
 
   return (
-    <form className="card" onSubmit={submit} aria-label="Post a meme" noValidate>
+    <form className="card" onSubmit={submit} aria-labelledby="post-title" noValidate>
+      <h2 id="post-title">Defend your side</h2>
       <label>
-        Your meme caption
+        Make a meme, if you like
         <textarea
           value={caption}
           onChange={e => setCaption(e.target.value)}
           maxLength={200}
           rows={2}
-          placeholder="Answer the decree. Or don’t."
+          placeholder={side === "rebel" ? "This law is nonsense because…" : "This law is right because…"}
         />
       </label>
       {caption.length > 150 && <p className="small count">{caption.length}/200</p>}
@@ -131,11 +132,8 @@ export default function PostBox({ onPosted }: { onPosted: (s: GameState, m: Meme
         </>
       )}
       {error && <p className="error" role="alert">{error}</p>}
-      <p className="small" role="status">{busy ? "Posting…" : shrinking ? "Getting the picture…" : ""}</p>
-      <div className="row">
-        <button className="btn grow loyal" value="loyal" disabled={busy || shrinking}>Obey</button>
-        <button className="btn grow" value="rebel" disabled={busy || shrinking}>Rebel</button>
-      </div>
+      <p className="small" role="status">{busy ? "Posting…" : shrinking ? "Getting the picture…" : posted ? "Posted. It is in today’s memes." : ""}</p>
+      <button className="btn" disabled={busy || shrinking}>Post meme</button>
     </form>
   );
 }

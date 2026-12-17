@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { GameState, MemeView } from "@/lib/game/types";
-import { decreeLabel, postJson } from "./client";
+import { lawLabel, postJson } from "./client";
 import ShareButton from "./ShareButton";
 
 function ago(ms: number) {
@@ -31,9 +31,7 @@ function Meme({ meme, now, today, onState }: { meme: MemeView; now: number; toda
 
   const count = `${meme.upvotes} ${meme.upvotes === 1 ? "upvote" : "upvotes"}`;
   const label = meme.mine ? `Your meme, ${count}` : meme.voted ? `You upvoted, ${count}` : `Upvote, ${count}`;
-
-  const weakens = meme.weakens && !meme.mine && !meme.voted;
-  const { label: decree, old } = decreeLabel(meme, today, now);
+  const { label: law, old } = lawLabel(meme, today, now);
 
   return (
     <li className={old ? "card old" : "card"}>
@@ -44,28 +42,25 @@ function Meme({ meme, now, today, onState }: { meme: MemeView; now: number; toda
         </span>
         <a href={`/m/${meme.id}`}>{ago(now - meme.createdAt)}</a>
       </p>
-      <p className={meme.imageUrl ? "caption" : `caption words ${meme.side === "REBEL" ? "red" : "green"}`}>{meme.caption}</p>
+      <p className={meme.imageUrl ? "caption" : `caption words ${meme.side}`}>{meme.caption}</p>
       {meme.imageUrl && (
         // eslint-disable-next-line @next/next/no-img-element
         <img className="picture" src={meme.imageUrl} alt={`Meme by ${meme.author}`} loading="lazy" />
       )}
-      <p className="small">{decree}: {meme.law}</p>
+      {old && <p className="small">{law}: {meme.law}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="row spread">
-        <span className={`tag ${meme.side === "REBEL" ? "red" : "green"}`}>{meme.side}</span>
-        <span className="vote">
-          {weakens && <span className="weaken">weaken the ruler</span>}
-          <button
-            className={`btn ${meme.voted ? "" : "plain"}`}
-            onClick={upvote}
-            disabled={busy || meme.mine || meme.voted}
-            aria-label={weakens ? `${label}, weaken the ruler` : label}
-          >
-            <span aria-hidden="true">▲ {meme.upvotes}</span>
-          </button>
-        </span>
+        <span className={`tag ${meme.side}`}>{meme.side}</span>
+        <button
+          className={`btn ${meme.voted ? "" : "plain"}`}
+          onClick={upvote}
+          disabled={busy || meme.mine || meme.voted}
+          aria-label={label}
+        >
+          <span aria-hidden="true">▲ {meme.upvotes}</span>
+        </button>
       </div>
-      {meme.mine && <ShareButton meme={meme} className="btn plain" />}
+      {meme.mine && <ShareButton what={meme} className="btn plain" />}
     </li>
   );
 }
@@ -76,7 +71,7 @@ export default function Feed({ memes, now, today, onState }: { memes: MemeView[]
       <h2 id="feed-title" className="feed-title">Today&apos;s memes</h2>
       {memes.length === 0 ? (
         <div className="card">
-          <p>No memes yet today. The first one could take the throne.</p>
+          <p>No memes yet today. Vote, then defend your side.</p>
         </div>
       ) : (
         <ul className="column feed">

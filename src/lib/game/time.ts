@@ -9,7 +9,8 @@ export function setClock(fn: () => number = Date.now) {
 }
 
 export const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);
-export const nextMidnight = (t: number) => (Math.floor(t / DAY_MS) + 1) * DAY_MS;
+export const startOf = (day: string) => Date.parse(day);
+export const dayAfter = (day: string) => dayOf(startOf(day) + DAY_MS);
 
 /** Monday 00:00 UTC of the week containing t. */
 export function weekStart(t: number): number {

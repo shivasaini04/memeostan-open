@@ -1,10 +1,10 @@
-// Share preview for one meme: caption, side stamp, decree, and the picture if
+// Share preview for one meme: caption, side stamp, law, and the picture if
 // there is one. 1200×630. next/og allows flexbox only and cannot decode webp.
 
 import { ImageResponse } from "next/og";
 import { notFound } from "next/navigation";
-import { getMeme, getMemeImage, getState } from "@/lib/game/store";
-import { LOYAL, REBEL, INK, PAPER, SITE_HOST, clamp } from "../share";
+import { getMeme, getMemeImage } from "@/lib/game/store";
+import { OBEY, REBEL, INK, PAPER, SITE_HOST, clamp } from "../share";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,9 +49,8 @@ export default async function Image({ params }: { params: Promise<{ id: string }
   const meme = await getMeme(id);
   if (!meme) notFound();
 
-  const { reign } = await getState(null);
   const src = meme.imageUrl ? await picture(id) : null;
-  const colour = meme.side === "REBEL" ? REBEL : LOYAL;
+  const colour = meme.side === "rebel" ? REBEL : OBEY;
   const length = meme.caption.length;
   const captionSize = src ? (length > 90 ? 34 : 46) : length > 140 ? 38 : length > 70 ? 48 : 68;
 
@@ -102,12 +101,12 @@ export default async function Image({ params }: { params: Promise<{ id: string }
                 transform: "rotate(-3deg)",
               }}
             >
-              {meme.side}
+              {meme.side.toUpperCase()}
             </div>
           </div>
 
           <div style={{ display: "flex", flexDirection: "column" }}>
-            <div style={{ display: "flex", fontSize: 26, lineHeight: 1.3 }}>Decree: {clamp(meme.law, 120)}</div>
+            <div style={{ display: "flex", fontSize: 26, lineHeight: 1.3 }}>The law: {clamp(meme.law, 120)}</div>
             <div
               style={{
                 display: "flex",
@@ -118,7 +117,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
                 fontSize: 26,
               }}
             >
-              <div style={{ display: "flex" }}>{reign ? "Overthrow the ruler" : "Take the throne"}</div>
+              <div style={{ display: "flex" }}>Obey or rebel?</div>
               <div style={{ display: "flex", opacity: 0.6 }}>{SITE_HOST}</div>
             </div>
           </div>

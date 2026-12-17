@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { decreeLabel } from "@/components/game/client";
+import { lawLabel } from "@/components/game/client";
 import ShareButton from "@/components/game/ShareButton";
 import { getMeme, getState } from "@/lib/game/store";
 import { SITE_URL, clamp } from "../share";
@@ -20,16 +20,14 @@ const loadMeme = cache(async (id: string) => {
   const uid = (await cookies()).get("mm_uid")?.value;
   return getMeme(id, uid && /^[a-f0-9]{32}$/.test(uid) ? uid : null);
 });
-const loadState = cache(async () => getState(null));
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
   const meme = await loadMeme(id);
   if (!meme) return { title: "No such meme · Memeostan", robots: { index: false } };
 
-  const title = `${meme.side === "REBEL" ? "Rebel" : "Loyal"}: “${clamp(meme.caption, 60)}”`;
-  const call = (await loadState()).reign ? "Overthrow the ruler" : "Take the throne";
-  const description = `${meme.author} answered the decree: “${clamp(meme.law, 120)}” Obey or rebel? ${call}.`;
+  const title = `${meme.side === "rebel" ? "Rebel" : "Obey"}: “${clamp(meme.caption, 60)}”`;
+  const description = `${meme.author} on the law: “${clamp(meme.law, 120)}” Obey or rebel?`;
   const url = `/m/${encodeURIComponent(id)}`;
 
   return {
@@ -47,9 +45,8 @@ export default async function SharePage({ params }: Props) {
   const meme = await loadMeme(id);
   if (!meme) notFound();
 
-  const { reign, law, now } = await loadState();
-  const { label: decree, old } = decreeLabel(meme, law.text, now);
-  const rebel = meme.side === "REBEL";
+  const { law, now } = await getState(null);
+  const { label, old } = lawLabel(meme, law.text, now);
 
   return (
     <>
@@ -57,7 +54,7 @@ export default async function SharePage({ params }: Props) {
         <a className={`brand ${styles.home}`} href="/">
           Memeostan
         </a>
-        <p className="who">a meme country</p>
+        <p className="who">One law a day. Obey or rebel?</p>
       </header>
 
       <main className={`page column ${styles.page}`}>
@@ -66,29 +63,26 @@ export default async function SharePage({ params }: Props) {
             <strong>{meme.author}</strong>
             {meme.official && <span className="official">official</span>}
           </p>
-          <h1 className={meme.imageUrl ? styles.caption : `words ${rebel ? "red" : "green"}`}>{meme.caption}</h1>
+          <h1 className={meme.imageUrl ? styles.caption : `words ${meme.side}`}>{meme.caption}</h1>
           {meme.imageUrl && (
             // eslint-disable-next-line @next/next/no-img-element
             <img className="picture" src={meme.imageUrl} alt={meme.caption} />
           )}
-          <p className="small">{decree}: {meme.law}</p>
-          <div className="row spread">
-            <span className={`tag ${rebel ? "red" : "green"} ${styles.side}`}>{meme.side}</span>
+          <p className="small">{label}: {meme.law}</p>
+          <div className="row">
+            <span className={`tag ${meme.side} ${styles.side}`}>{meme.side}</span>
           </div>
           <Upvote meme={meme} />
-          <ShareButton meme={meme} className="btn plain" />
+          <ShareButton what={meme} className="btn plain" />
         </article>
 
         <section className="card purple">
-          <p>
-            {reign
-              ? `${reign.rulerName} rules Memeostan and makes the decrees. The best meme takes the throne.`
-              : "The throne is empty. The most upvoted meme this week takes it."}
-          </p>
+          <p>A random person rules the internet and makes one law a day. If rebels win the vote, the ruler is out, and the next one could be you.</p>
+          <h2>Today: {law.text}</h2>
           <a className={`btn yellow ${styles.button}`} href="/">
-            Post your own
+            Obey or rebel?
           </a>
-          <p className="small">No sign-up. Post in ten seconds.</p>
+          <p className="small">One tap. No sign-up.</p>
         </section>
       </main>
     </>

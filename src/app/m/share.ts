@@ -6,7 +6,7 @@ export const SITE_HOST = SITE_URL.replace(/^https?:\/\//, "");
 export const INK = "#17131f";
 export const PAPER = "#f6f1e4";
 export const REBEL = "#c8102e";
-export const LOYAL = "#0b6e4f";
+export const OBEY = "#0b6e4f";
 
 export function clamp(text: string, max: number): string {
   const chars = Array.from(text.replace(/\s+/g, " ").trim());

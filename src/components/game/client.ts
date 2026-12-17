@@ -58,33 +58,45 @@ export async function shrinkImage(file: File): Promise<Blob> {
   throw new ApiError("That picture is too big even after shrinking. Try another one.");
 }
 
-/** "Decree" only for today's; anything older says so. */
-export function decreeLabel(meme: MemeView, today: string, now: number): { label: string; old: boolean } {
+/** "Law" only for today's; anything older says so. */
+export function lawLabel(meme: MemeView, today: string, now: number): { label: string; old: boolean } {
   const day = dayOf(meme.createdAt);
-  if (day === dayOf(now) && meme.law === today) return { label: "Decree", old: false };
-  return { label: day === dayOf(now - DAY_MS) ? "Yesterday’s decree" : "Earlier decree", old: true };
+  if (day === dayOf(now) && meme.law === today) return { label: "Law", old: false };
+  return { label: day === dayOf(now - DAY_MS) ? "Yesterday’s law" : "Earlier law", old: true };
 }
 
-export function shareText(meme: MemeView): string {
-  const end = meme.side === "REBEL" ? "I refused." : "I obeyed.";
-  return `Memeostan decreed: “${meme.law}” ${end}`;
+/** What a share says and opens. Never the split: that is for people who voted. */
+export function shareOf(what: MemeView | GameState): { text: string; path: string; memeId?: string } {
+  if ("caption" in what) {
+    const did = what.side === "rebel" ? "rebelled" : "obeyed";
+    return {
+      text: `The law: “${what.law}” ${what.mine ? "I" : what.author} ${did}. Obey or rebel?`,
+      path: `/m/${what.id}`,
+      memeId: what.id,
+    };
+  }
+  const { law, me } = what;
+  const intro = me?.wroteLaw ? "I rule the internet today. My law" : "Today’s law of the internet";
+  // The date keeps chat apps from showing an earlier day's saved preview.
+  return { text: `${intro}: “${law.text}” Obey or rebel?`, path: `/?d=${law.day}` };
 }
 
 /** The phone's share sheet if there is one, else the link goes to the clipboard. */
-export async function share(meme: MemeView): Promise<{ copied: boolean; url: string } | null> {
+export async function share(what: MemeView | GameState): Promise<{ copied: boolean; url: string } | null> {
+  const { text, path, memeId } = shareOf(what);
   // Not awaited: the share sheet must open straight from the tap.
-  void postJson("/api/game/share", { memeId: meme.id }).catch(() => {});
-  const url = `${window.location.origin}/m/${meme.id}`;
+  void postJson("/api/game/share", { memeId }).catch(() => {});
+  const url = window.location.origin + path;
   if (navigator.share) {
     try {
-      await navigator.share({ text: shareText(meme), url });
+      await navigator.share({ text, url });
       return null;
     } catch (e) {
       if ((e as Error).name === "AbortError") return null; // user closed the sheet
     }
   }
   try {
-    await navigator.clipboard.writeText(url);
+    await navigator.clipboard.writeText(`${text} ${url}`);
     return { copied: true, url };
   } catch {
     return { copied: false, url };

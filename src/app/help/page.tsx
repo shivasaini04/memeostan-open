@@ -3,31 +3,30 @@ import Link from "next/link";
 
 export const metadata: Metadata = {
   title: "How to play Memeostan",
-  description: "The rules of the meme country, in one minute.",
+  description: "One law a day. Obey or rebel? The rules in one minute.",
 };
 
 const RULES: [string, string[]][] = [
-  ["Play", [
-    "There is one decree every day.",
-    "The feed shows today's memes and starts fresh with each new decree.",
-    "Post a meme and pick a side: Obey or Rebel. Add a cartoon, your own photo, or just words.",
-    "Upvote memes you like, in the feed or on a meme's own page. You cannot upvote your own.",
+  ["The game", [
+    "A random person rules the internet and makes one law a day.",
+    "Everyone votes: obey or rebel. One tap, once a day, and your vote is final.",
+    "You see how the vote is going after you vote.",
   ]],
-  ["The ruler", [
-    "The most upvoted meme of the week makes its author the ruler. Race for the throne shows who leads.",
-    "The ruler can write tomorrow's decree, once each day.",
-    "If there is no decree from a ruler, the palace picks one.",
+  ["The throne", [
+    "If more people rebel than obey, the ruler is out. A tie, or fewer than 3 votes, and the ruler stays.",
+    "The next ruler is picked at random from everyone who voted that day. Obey or rebel, the chance is the same.",
+    "A new ruler's first day runs on a law from the palace, so nobody can vote them out yet.",
+    "Every ruler must write a law for the next day. No law, and they fall asleep and lose the throne.",
+    "There is no term limit. A ruler stays until they fall.",
   ]],
-  ["Loyalists vs Rebels", [
-    "An upvote gives that meme's side 1 point. So does your first meme of a reign.",
-    "Loyal points protect the ruler, rebel points pull the ruler down. When rebels lead by enough, the ruler falls.",
-    "The rebel with the top meme rules until the week ends.",
+  ["Memes", [
+    "After voting you can post a meme to defend your side, and upvote others. This is for fun: it does not change the vote.",
+    "Memes marked OFFICIAL come from the game's own characters, who never vote.",
   ]],
   ["Good to know", [
-    "No sign-up. This browser remembers you; clearing cookies makes you a new player.",
-    "A new day starts at 5:30 AM India time (00:00 UTC). A new week starts on Monday.",
-    "You can post 5 memes every 10 minutes. No slurs.",
-    "Memes marked OFFICIAL are from the game, a few new ones each day. They do not count in the bar and never take the throne.",
+    "The day ends at 00:00 UTC, which is 5:30 AM in India. Come back after that to see if you are the ruler.",
+    "No sign-up. This browser remembers you, so come back in the same one. Clearing cookies makes you a new player.",
+    "Up to 5 votes a day can come from one network. No slurs.",
   ]],
 ];
 
@@ -48,7 +47,7 @@ export default function Help() {
             </ul>
           </section>
         ))}
-        <Link className="btn" href="/">Start playing</Link>
+        <Link className="btn" href="/">Obey or rebel?</Link>
       </main>
     </>
   );

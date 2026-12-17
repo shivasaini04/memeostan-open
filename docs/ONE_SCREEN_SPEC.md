@@ -1,33 +1,40 @@
-# Memeostan: one screen
+# Memeostan: one law a day, one tap
 
-"A meme country: the best meme takes the throne, and the ruler makes the decrees."
-One page. A stranger on a phone posts within 10 seconds. No sign-up, no nav, no currency.
+"A random person rules the internet and makes one law a day. Everyone votes obey or rebel. If rebels win, the ruler is out, and the next ruler could be you."
+One page. A stranger on a phone understands it and votes with one tap in five seconds. No sign-up.
 Contract: `src/lib/game/types.ts`.
 
 ## Rules
-- Days and weeks are UTC. Week starts Monday 00:00.
-- Identity: random httpOnly cookie (SameSite=Lax, Secure in production), made on first write. Auto funny name. No passport.
-- Decree ("law" in code): one per day, a free-text line of 3..120 characters; slurs and abusive words refused. The ruler may set TOMORROW's, once (never retroactive). With no ruler or no decree, the palace picks from a prepared list of 30+, deterministic by date (2026-12-16 is fixed). No LLM calls. Nothing judges captions against it.
-- Post: caption required (1..200 chars), image optional, and the poster picks a side: Obey or Rebel, stamped LOYAL or REBEL. Ruler's own posts too.
-- Old data: the stored field `verdict` holds the side (COMPLIED = loyal, GUILTY = rebel), so earlier memes keep their old law text and need no migration. Old kind/value law documents are ignored.
-- Official memes: on the first read of each day, 3 are posted from characters in `public/stickers/` with prewritten lines that work under any decree (both sides, rotating by date; no cron, no LLM). Skipped if the day already has an official meme; deleted ones are not re-added. Never counted in crown, bar, race, news or stats.
-- Upvote: once per meme per browser and per hashed IP, never your own. No downvotes.
-- Crown: at week rollover, author of the previous week's most upvoted meme (>=1 upvote; tie = earliest) rules; that meme is the flag. None = empty throne.
-- Founding: admin can crown their own browser (first dictator).
-- Loyalists vs Rebels: points on loyal against points on rebel memes of the current reign, excluding official memes and the ruler's own. Every upvote is 1 point; each player's FIRST meme of the reign is also 1 point (later ones are not; memes posted before this rule never score one). The ruler falls when rebel - loyal >= MEMEOSTAN_REVOLT_VOTES (default 3), from a post or an upvote; the author of the most upvoted rebel meme (tie = earliest) rules until the week ends. With an empty throne the bar scores today's memes the same way.
-- Rollover is lazy (on read), idempotent and safe under concurrent requests.
-- Streak: consecutive UTC days the player has posted.
-- Safety: 5 posts / 10 min per hashed IP; duplicate caption in the same week refused; image max 300KB after browser resize, jpeg/webp/png verified by magic bytes, served with nosniff; admin delete (ADMIN_KEY env; disabled if unset) removes meme, image, votes.
-- Storage: new MongoDB collections prefixed `g_`, one document per item. Never touch the old state collection.
-- Behind Caddy: client IP is the LAST entry of X-Forwarded-For.
+- Days are UTC. Identity: random httpOnly cookie (SameSite=Lax, Secure in production), made on the first write. Auto funny name.
+- Vote: Obey or Rebel, once per player per day, final. At most 5 votes per hashed IP per day. Nobody votes on a law they wrote.
+- The split is shown only to those who voted, and to the ruler under their own law. Percentages; the total only from 20 votes up.
+- Day end, if the day's law was the ruler's: more Rebel than Obey with at least MEMEOSTAN_MIN_VOTES (default 3) votes and the ruler falls. A tie or fewer votes and they stay.
+- The ruler writes tomorrow's law once a day: 3..120 characters on one line, slurs and abusive words refused. A ruler who had a full day and wrote nothing for the next loses the throne ("fell asleep").
+- The next ruler, after a fall, a sleep or an empty throne, is drawn at random from ALL of that day's voters, Obey and Rebel alike, never the ruler who just lost it. No voters: empty throne. Nothing on screen may suggest that one side has better odds.
+- A new ruler starts at midnight under a palace law and cannot be voted out that day, but must write tomorrow's. A fallen ruler's law for the next day is dropped. No terms: "day N of their rule".
+- Palace laws: a prepared list of 40+ everyday arguments, by date. No politics, religion, sex, caste, nationality or real people. No LLM calls.
+- Memes: optional, after voting; the side is the vote (a ruler defends their own law). Caption 1..200, picture optional. Upvotes: once per meme per browser and per IP, never your own. Neither touches the throne.
+- Official memes: 3 a day from characters in `public/stickers/`, posted on the first read of the day. Opinions, never votes, not in the stats.
+- Admin (ADMIN_KEY; disabled if unset): crown the calling browser, delete a meme, seed an official meme, stats. Crowning takes effect at once, keeps today's law and votes, and that day does not count as a full day.
+- Safety: 5 posts / 10 min per hashed IP; duplicate caption in the same week refused; pictures max 300KB, jpeg/webp/png by magic bytes, nosniff. Behind Caddy the client IP is the LAST entry of X-Forwarded-For.
 
-## Screen (phone first, 390px)
-Top to bottom: one-line header; ruler card (name, flag meme, days left, Loyalists vs Rebels bar with how many more rebel points topple the ruler); "Today in Memeostan" (the three latest real events: a ruler taking the throne or falling, today's and tomorrow's decree, rebels one point from winning; derived from reigns and decrees, no counts, no official memes); TODAY'S DECREE big, countdown to the next; post box (caption, add picture, Obey, Rebel); side card after posting with Share (says if the meme moved the bar); meme feed (current UTC day only) with upvote. Ruler additionally sees "Decree for tomorrow". Empty throne: "The throne is empty. Most upvoted meme this week takes it."
-One card style, two fonts, readable body text, targets >=44px, no ticker, stickers or boot screen.
+## How a day turns
+`g_throne` has one document per day: the ruler, the law, and how the day before ended. The first read of a day counts the votes of the last known day, draws if needed, and inserts the next document. `_id` is the day, so of many simultaneous requests one draw is stored and all read it. Missed days are settled one by one.
+Votes are in `g_ballots` (`_id` = day + player; unique day + IP + slot 0..4).
 
-Post box pictures: one of the cartoons in `public/stickers/` (attached in the browser like any photo), the player's own photo, or none (words get a bold card). "Race for the throne" sits under the post box: top 3 non-official memes of the week by crown votes, hidden without votes. Memes from an earlier decree are labelled "Yesterday's decree" or "Earlier decree" and drawn quieter. Under the bar: "Official memes don't count."
+## Data from before daily votes
+No migration to run. With no `g_throne` yet, the first read makes today's document from the newest `g_reigns` entry: that ruler stays and keeps the start date of their rule. What a ruler wrote for today or tomorrow stands; otherwise today gets a palace law. That day is not a full day, so the ruler cannot fall asleep until the end of the next one. Old memes, upvotes (`g_votes`) and share links are read as they are (`verdict`: COMPLIED = obey, GUILTY = rebel). `g_reigns` is never written again.
+
+## Screen (phone first, 390x844)
+1. One-line header with Help.
+2. Returning visitor: small card with how yesterday ended. If they are the ruler, instead: "You are the ruler", with the form for tomorrow's law. On the day they win it fills the screen.
+3. Today's law, very large, and who made it. OBEY and REBEL, both visible without scrolling. What is at stake: "Vote either way: if the ruler falls, the next one could be you." If the ruler cannot fall today it says so. Countdown.
+4. After voting the buttons become the split: "You rebelled with 62%", "You are in the draw" (only when true, on either side), when to come back in local time, Share.
+5. "Defend your side": the optional meme box.
+6. Small: the ruler, day N, the last three changes on the throne. Then today's memes.
+
+One card style, two fonts, readable body text, targets >=44px.
 
 ## Share
-/m/[id]: server-rendered, the meme, side stamp, decree, upvote button (same rules), "Post your own", "Overthrow the ruler" button to /. Open Graph + X card with 1200x630 image. Home has its own preview image showing today's decree.
-Share buttons (side card, your own memes, /m/[id]) use the share sheet, else copy the link ("Link copied"), else show it as selectable text.
-Share text: "Memeostan decreed: “<decree>” I obeyed. <url>" / "... I refused. <url>"
+The law: "Today's law of the internet: “<law>” Obey or rebel? <url>/?d=<day>". A meme: the law, its author's side and /m/[id]. Never the split. The home preview image shows today's law and "Obey or rebel?".
+Share buttons use the share sheet, else copy the text and link ("Link copied"), else show the link as selectable text.
