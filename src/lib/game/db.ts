@@ -185,6 +185,8 @@ export interface StatDoc {
   day: string;
   kind: "visit" | "vote" | "write" | "argue" | "judge" | "share" | "post"; // post: from the meme days
   who: string;
+  at?: number; // the first time that day
+  from?: "x" | "other" | "direct"; // visits: where that first one came from
 }
 export interface RateDoc { _id: string; n: number; until: Date } // MongoDB removes it after that
 

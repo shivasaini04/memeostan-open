@@ -29,6 +29,17 @@ function firstView({ fight, me, laws }: GameState): View {
   return laws[0].mine ? { at: "judge" } : { at: "write", law: laws[0].id, side: me?.vote ?? "obey" };
 }
 
+/** Only which kind of place the visitor came from, for the daily count. Never the address. */
+function cameFrom(): "x" | "other" | "direct" {
+  try {
+    const host = new URL(document.referrer).hostname;
+    if (/(^|\.)(t\.co|x\.com|twitter\.com)$/.test(host)) return "x";
+    return host === location.hostname ? "direct" : "other";
+  } catch {
+    return "direct"; // no referrer
+  }
+}
+
 export default function Game({ initial }: { initial: GameState | null }) {
   const [state, setState] = useState(initial);
   const [loadError, setLoadError] = useState("");
@@ -58,7 +69,7 @@ export default function Game({ initial }: { initial: GameState | null }) {
     // A poll from before a vote does not know about it, so its answer is dropped.
     const before = writes.current;
     try {
-      const next = await api<GameState>("/api/game");
+      const next = await api<GameState>(`/api/game?from=${cameFrom()}`);
       if (before === writes.current) apply(next);
       setLoadError("");
     } catch (e) {

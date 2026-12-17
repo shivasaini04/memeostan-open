@@ -7,6 +7,7 @@ export const dynamic = "force-dynamic";
 export const GET = (req: Request) =>
   handle(async () => {
     // Counted here, not on the page render, so only browsers running the game count.
-    await record("visit", hashIp(req));
+    const from = new URL(req.url).searchParams.get("from");
+    await record("visit", hashIp(req), from === "x" || from === "other" ? from : "direct");
     return getState(readUid(req));
   });

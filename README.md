@@ -56,7 +56,7 @@ For a demo day in full swing, set `MONGODB_URI=mongodb://127.0.0.1:27017/memeost
 | Body | Effect |
 | --- | --- |
 | `{"op":"crown"}` | Makes the calling browser the ruler. Vote first, then run it from that browser. |
-| `{"op":"stats"}` | Visitors, voters, returning voters, writers, judges, arguers and shares per day |
+| `{"op":"stats"}` | Visitors, returning visitors, visitors from X, voters, returning voters, writers, judges, arguers and shares per day |
 | `{"op":"reported"}` | Reported comebacks, arguments and laws, with their `kind` and `id` |
 | `{"op":"recent"}` | The latest 100 comebacks and 50 arguments, with names, `kind` and `id` |
 | `{"op":"hide","kind":"comeback","id":"…"}` | Takes it off every screen at once; `restore` undoes it. `kind` is `comeback` or `fight` |

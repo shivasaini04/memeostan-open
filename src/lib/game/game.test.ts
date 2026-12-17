@@ -1188,13 +1188,13 @@ describe("sharing and stats", () => {
   });
 
   it("counts visitors, voters, writers, judges and shares per day", async () => {
-    const visit = (ip: string) => gameRoute(new Request("http://x/api/game", { headers: { "x-forwarded-for": ip } }));
+    const visit = (ip: string, from = "") => gameRoute(new Request(`http://x/api/game${from}`, { headers: { "x-forwarded-for": ip } }));
     await crown(uid(99)); // so that nobody below is drawn for an empty throne
     await visit("1.1.1.1");
     await cast(1, "obey");
     await cast(3, "obey");
     t += DAY_MS;
-    await Promise.all([visit("1.1.1.1"), visit("1.1.1.1"), visit("2.2.2.2")]);
+    await Promise.all([visit("1.1.1.1"), visit("1.1.1.1"), visit("2.2.2.2", "?from=x")]);
     const id = pair(await wrote(1), await wrote(2));
     await cast(3, "rebel");
     await judge(uid(3), "a", id, "a");
@@ -1202,7 +1202,7 @@ describe("sharing and stats", () => {
     await expect(recordShare("a", "nope")).rejects.toMatchObject({ status: 404 });
     const days = await dailyStats();
     expect(days).toHaveLength(14);
-    expect(days[0]).toEqual({ day: day(), visitors: 2, voters: 3, returningVoters: 2, writers: 2, judges: 1, arguers: 0, shares: 2 });
+    expect(days[0]).toEqual({ day: day(), visitors: 2, returningVisitors: 1, fromX: 1, voters: 3, returningVoters: 2, writers: 2, judges: 1, arguers: 0, shares: 2 });
     expect(days[1]).toMatchObject({ visitors: 1, voters: 2, returningVoters: 0 });
   });
 });
