@@ -1,7 +1,7 @@
 # Memeostan
 
-**A random person rules the internet and makes one law a day. Everyone votes obey or rebel.
-If rebels win, the ruler is out, and the next ruler could be you.**
+**A country where nobody knows who you are in real life. The ruler makes one law a day, and everyone
+votes obey or rebel. If rebels win, the best rival law takes the throne. It could be yours.**
 
 **[Play at memeostan.xyz](https://memeostan.xyz)** · no sign-up
 
@@ -9,12 +9,12 @@ If rebels win, the ruler is out, and the next ruler could be you.**
 
 ## How it works
 
-- **One law a day.** "You must show your partner your phone."
-- **One tap.** Obey or rebel, once a day. The split is shown after you vote.
+- **One law a day, one tap.** Obey or rebel. The split is shown after you vote.
+- **Then the stack.** Judge strangers' laws with the same tap, one card at a time.
+- **Write your own law**, once a day, and watch strangers judge it.
 - **The ruler falls** when more people rebel than obey (3 votes or more). A tie keeps them.
-- **The next ruler** is picked at random from everyone who voted that day, whichever side they took.
+- **The best liked law wins:** it is tomorrow's law, and its writer is the new ruler. No good law? A random voter.
 - **The ruler writes** tomorrow's law. No law, and they fall asleep and lose the throne.
-- **Memes are optional.** After voting, post one to defend your side. They never affect the throne.
 
 No passwords, emails or coins. A random cookie remembers your browser.
 No AI model is called at runtime.
@@ -45,19 +45,23 @@ npm run dev                     # http://localhost:3000
 | Body | Effect |
 | --- | --- |
 | `{"op":"crown"}` | Makes the calling browser the ruler. Vote first, then run it from that browser. |
-| `{"op":"delete","memeId":"…"}` | Removes a meme and its votes |
-| `{"op":"stats"}` | Visitors, voters, returning voters, posters, returning posters and shares per day |
+| `{"op":"stats"}` | Visitors, voters, returning voters, judges, writers, repliers and shares per day |
+| `{"op":"reported"}` | Reported laws and replies, with their `kind` and `id` |
+| `{"op":"delete","kind":"law","id":"…"}` | Deletes it for good. `kind` is `law`, `reply` or `today` (the law in force, which becomes a palace law) |
+| `{"op":"restore","kind":"law","id":"…"}` | Shows it again. Reports can no longer hide it |
+| `{"op":"delete","memeId":"…"}` | Removes a meme from the first version of the game |
 
-`{"op":"seed"}` (multipart: `name`, `caption`, `image`, optional `side`: `obey` or `rebel`) posts a meme from an "official" character.
-Official memes are labelled. They are opinions, not votes.
+Reports from 3 citizens on 3 networks hide a law or reply. The law in force is only flagged, so check `reported` daily.
 
 ## Code
 
 | Path | What is there |
 | --- | --- |
 | `src/app/page.tsx`, `src/components/game/` | The one screen |
-| `src/app/m/[id]/` | Share page and preview card for each meme |
-| `src/lib/game/` | Laws, votes, the throne, limits and storage |
+| `src/app/l/[id]/` | Share page and preview image of each law |
+| `src/app/m/[id]/` | Memes from the first version, so that old links still open |
+| `src/lib/game/` | Laws, votes, the stack, the throne, reports, limits and storage |
+| `src/lib/game/filler.ts`, `laws.ts` | The palace laws: for the stack, and for a day without a ruler's law |
 | `src/app/api/` | JSON API |
 
 Days are UTC. The full rules are in [docs/ONE_SCREEN_SPEC.md](docs/ONE_SCREEN_SPEC.md).

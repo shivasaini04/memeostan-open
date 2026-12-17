@@ -8,33 +8,73 @@ export interface PlayerDoc {
   _id: string; // the cookie uid; never sent to other players
   name: string;
   createdAt: number;
+  face?: string; // only if they picked one; see faceOf()
 }
+/** From when Memeostan ran on memes. Only read, so that their links still open. */
 export interface MemeDoc {
   _id: string;
   uid: string;
   author: string;
   caption: string;
-  captionKey: string;
-  week: number;
   createdAt: number;
   upvotes: number;
-  // The author's side. Stored under old names so earlier memes need no migration:
-  // COMPLIED = obey, GUILTY = rebel.
+  // The author's side under its old names: COMPLIED = obey, GUILTY = rebel.
   verdict: "COMPLIED" | "GUILTY";
   law: string;
   hasImage: boolean;
   official?: boolean; // starter meme from a character
 }
 export interface ImageDoc { _id: string; data: Binary; type: string }
-export interface UpvoteDoc { memeId: string; uid: string; ip: string; createdAt: number }
 /** One vote on a day's law. */
 export interface BallotDoc {
   _id: string; // `${day}:${uid}`: one per player per day
   day: string;
   uid: string;
   ip: string;
-  slot: number; // unique per day and IP, which caps the votes from one network
+  slot: number; // unique per day and IP, which caps the votes from one network; see cast.ts
   side: Side;
+  at: number;
+}
+/** A law in the stack. Citizens' laws have a day; palace laws do not, and can never win. */
+export interface RivalDoc {
+  _id: string;
+  uid: string; // "palace" for palace laws
+  text: string;
+  at: number;
+  day?: string; // one per citizen and day
+  key?: string; // folded text: no two the same on one day
+  judged: number;
+  obey: number;
+  hidden?: boolean; // by reports or an admin: shown nowhere, cannot win
+  deleted?: boolean; // by an admin, for good; the text is gone
+  cleared?: boolean; // restored by an admin: reports no longer hide it
+}
+/** One citizen's judgment of a law in the stack. */
+export interface JudgmentDoc {
+  _id: string; // `${lawId}:${uid}`
+  lawId: string;
+  uid: string;
+  ip: string;
+  slot: number; // unique per law and IP
+  side: Side;
+  at: number;
+}
+export interface ReplyDoc {
+  _id: string;
+  lawId: string;
+  uid: string;
+  text: string;
+  at: number;
+  hidden?: boolean;
+  cleared?: boolean;
+}
+export type ReportKind = "law" | "reply" | "today"; // today = the law in force, by day
+export interface ReportDoc {
+  _id: string; // `${kind}:${item}:${uid}`
+  kind: ReportKind;
+  item: string;
+  uid: string;
+  ip: string;
   at: number;
 }
 /** What a ruler wrote for a day. In force only if they still rule when it starts. */
@@ -66,6 +106,9 @@ export interface ThroneDoc {
   law: string;
   lawBy: string | null; // null = the palace
   lawUid: string | null;
+  lawId?: string; // the rival law it was, if that is how it won
+  flagged?: boolean; // reported by enough people for an admin to look at
+  cleared?: boolean; // an admin has looked and it stays
   last?: {
     obey: number;
     rebel: number;
@@ -73,6 +116,7 @@ export interface ThroneDoc {
     ruler: string;
     nextUid: string | null;
     next: string;
+    byLaw?: boolean; // the next ruler won with a rival law, not in the draw
     // revolt, asleep: the ruler lost the throne. drawn: it was empty and someone got it.
     // held: the ruler survived a vote. few: only for lack of votes. safe: was not at stake.
     end: "revolt" | "asleep" | "drawn" | "held" | "few" | "safe";
@@ -81,7 +125,7 @@ export interface ThroneDoc {
 export interface StatDoc {
   _id: string; // `${day}:${kind}:${who}`
   day: string;
-  kind: "visit" | "vote" | "post" | "share";
+  kind: "visit" | "vote" | "judge" | "law" | "reply" | "share" | "post"; // post: from the meme days
   who: string;
 }
 export interface RateDoc { _id: string; hits: { t: number; n: string }[] }
@@ -90,13 +134,16 @@ const collections = (db: Db) => ({
   players: db.collection<PlayerDoc>("g_players"),
   memes: db.collection<MemeDoc>("g_memes"),
   images: db.collection<ImageDoc>("g_images"),
-  upvotes: db.collection<UpvoteDoc>("g_votes"),
+  upvotes: db.collection<{ memeId: string }>("g_votes"),
+  rivals: db.collection<RivalDoc>("g_rivals"),
+  judgments: db.collection<JudgmentDoc>("g_judgments"),
+  replies: db.collection<ReplyDoc>("g_replies"),
+  reports: db.collection<ReportDoc>("g_reports"),
   ballots: db.collection<BallotDoc>("g_ballots"),
   laws: db.collection<LawDoc>("g_laws"),
   throne: db.collection<ThroneDoc>("g_throne"),
   oldReigns: db.collection<OldReignDoc>("g_reigns"),
   rate: db.collection<RateDoc>("g_rate"),
-  daily: db.collection<{ _id: string }>("g_daily"), // days whose official memes are settled
   stats: db.collection<StatDoc>("g_stats"),
 });
 
@@ -107,12 +154,17 @@ export async function gameDb() {
   const c = collections(db);
   if (ready?.db !== db) {
     const indexes = Promise.all([
-      c.memes.createIndex({ week: 1, captionKey: 1 }, { unique: true }),
-      c.memes.createIndex({ createdAt: -1 }),
-      c.upvotes.createIndex({ memeId: 1, uid: 1 }, { unique: true }),
-      c.upvotes.createIndex({ memeId: 1, ip: 1 }, { unique: true }),
       c.ballots.createIndex({ day: 1, ip: 1, slot: 1 }, { unique: true }),
       c.ballots.createIndex({ day: 1, side: 1 }),
+      // Only citizens' laws have a day.
+      c.rivals.createIndex({ day: 1, uid: 1 }, { unique: true, partialFilterExpression: { day: { $type: "string" } } }),
+      c.rivals.createIndex({ day: 1, key: 1 }, { unique: true, partialFilterExpression: { day: { $type: "string" } } }),
+      c.rivals.createIndex({ uid: 1 }),
+      c.judgments.createIndex({ lawId: 1, ip: 1, slot: 1 }, { unique: true }),
+      c.judgments.createIndex({ uid: 1, at: -1 }),
+      c.replies.createIndex({ lawId: 1, at: 1 }),
+      c.reports.createIndex({ kind: 1, item: 1, ip: 1 }),
+      c.reports.createIndex({ uid: 1, at: -1 }),
       c.stats.createIndex({ day: 1 }),
       c.stats.createIndex({ kind: 1, who: 1, day: 1 }),
     ]);

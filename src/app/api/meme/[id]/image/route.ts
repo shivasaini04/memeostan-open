@@ -1,5 +1,5 @@
 import { handle } from "@/lib/game/http";
-import { getMemeImage } from "@/lib/game/store";
+import { getMemeImage } from "@/lib/game/memes";
 
 export const dynamic = "force-dynamic";
 

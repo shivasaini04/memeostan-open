@@ -1,7 +1,4 @@
 /* Colours, cards and fonts come from globals.css; only layout lives here. */
-.page {
-  max-width: 552px;
-}
 .home {
   display: inline-flex;
   align-items: center;

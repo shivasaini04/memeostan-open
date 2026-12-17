@@ -1,7 +1,11 @@
-import { DAY_MS, dayOf } from "@/lib/game/time";
-import type { GameState, MemeView } from "@/lib/game/types";
+import type { GameState } from "@/lib/game/types";
 
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  /** status 0: the request never got through, so trying again may help. */
+  constructor(message: string, public status: number) {
+    super(message);
+  }
+}
 
 // Every endpoint answers JSON; failures carry { error }.
 export async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -9,83 +13,40 @@ export async function api<T>(url: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetch(url, { cache: "no-store", ...init });
   } catch {
-    throw new ApiError("Cannot reach Memeostan. Check your internet and try again.");
+    throw new ApiError("Cannot reach Memeostan. Check your internet and try again.", 0);
   }
   const body = await res.json().catch(() => null);
   if (!res.ok || !body) {
-    throw new ApiError(body?.error ?? `The government office broke (error ${res.status}). Try again.`);
+    throw new ApiError(body?.error ?? `The government office broke (error ${res.status}). Try again.`, res.status);
   }
   return body as T;
 }
 
-export function postJson(url: string, data: unknown) {
-  return api<{ state: GameState }>(url, {
+export const post = <T = { state: GameState }>(url: string, data: unknown) =>
+  api<T>(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(data),
+    keepalive: true, // a tap still counts if the page closes right after it
   });
-}
-
-const MAX_BYTES = 290_000; // server limit is 300KB
-
-// Re-encode in the browser so the upload always fits.
-export async function shrinkImage(file: File): Promise<Blob> {
-  let bitmap: ImageBitmap;
-  try {
-    bitmap = await createImageBitmap(file);
-  } catch {
-    throw new ApiError("That picture could not be read. Try a JPG, PNG or screenshot.");
-  }
-  const canvas = document.createElement("canvas");
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new ApiError("Your browser cannot resize pictures.");
-  try {
-    for (let side = 1200; side >= 300; side = Math.floor(side * 0.75)) {
-      const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      ctx.fillStyle = "#fff"; // JPEG has no transparency
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      for (const quality of [0.85, 0.7, 0.55]) {
-        const blob = await new Promise<Blob | null>(done => canvas.toBlob(done, "image/jpeg", quality));
-        if (blob && blob.size <= MAX_BYTES) return blob;
-      }
-    }
-  } finally {
-    bitmap.close();
-  }
-  throw new ApiError("That picture is too big even after shrinking. Try another one.");
-}
-
-/** "Law" only for today's; anything older says so. */
-export function lawLabel(meme: MemeView, today: string, now: number): { label: string; old: boolean } {
-  const day = dayOf(meme.createdAt);
-  if (day === dayOf(now) && meme.law === today) return { label: "Law", old: false };
-  return { label: day === dayOf(now - DAY_MS) ? "Yesterday’s law" : "Earlier law", old: true };
-}
 
 /** What a share says and opens. Never the split: that is for people who voted. */
-export function shareOf(what: MemeView | GameState): { text: string; path: string; memeId?: string } {
-  if ("caption" in what) {
-    const did = what.side === "rebel" ? "rebelled" : "obeyed";
-    return {
-      text: `The law: “${what.law}” ${what.mine ? "I" : what.author} ${did}. Obey or rebel?`,
-      path: `/m/${what.id}`,
-      memeId: what.id,
-    };
-  }
-  const { law, me } = what;
-  const intro = me?.wroteLaw ? "I rule the internet today. My law" : "Today’s law of the internet";
+export const shareLaw = (law: { id: string; text: string; mine: boolean }) => ({
+  text: `${law.mine ? "My law for Memeostan" : "A law for Memeostan"}: “${law.text}” Obey or rebel?`,
+  path: `/l/${law.id}`,
+  lawId: law.id,
+});
+export const shareToday = ({ law, me }: GameState) => ({
+  text: `${law.mine && me?.isRuler ? "I rule Memeostan today. My law" : "Today’s law in Memeostan"}: “${law.text}” Obey or rebel?`,
   // The date keeps chat apps from showing an earlier day's saved preview.
-  return { text: `${intro}: “${law.text}” Obey or rebel?`, path: `/?d=${law.day}` };
-}
+  path: `/?d=${law.day}`,
+  lawId: undefined as string | undefined,
+});
 
 /** The phone's share sheet if there is one, else the link goes to the clipboard. */
-export async function share(what: MemeView | GameState): Promise<{ copied: boolean; url: string } | null> {
-  const { text, path, memeId } = shareOf(what);
+export async function share({ text, path, lawId }: ReturnType<typeof shareToday>): Promise<{ copied: boolean; url: string } | null> {
   // Not awaited: the share sheet must open straight from the tap.
-  void postJson("/api/game/share", { memeId }).catch(() => {});
+  void post("/api/game/share", { lawId }).catch(() => {});
   const url = window.location.origin + path;
   if (navigator.share) {
     try {

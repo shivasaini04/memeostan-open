@@ -63,17 +63,6 @@ export async function readJson(req: Request): Promise<Record<string, unknown>> {
   throw new GameError(400, "Malformed request.");
 }
 
-export async function readForm(req: Request, max: number): Promise<FormData> {
-  const type = req.headers.get("content-type") ?? "";
-  if (!type.startsWith("multipart/form-data")) throw new GameError(415, "Send a form.");
-  const raw = await readBody(req, max);
-  try {
-    return await new Response(new Uint8Array(raw), { headers: { "content-type": type } }).formData();
-  } catch {
-    throw new GameError(400, "Malformed request.");
-  }
-}
-
 const reply = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
 

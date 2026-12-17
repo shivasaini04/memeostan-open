@@ -2,7 +2,7 @@
   "name": "united-memeostan",
   "private": true,
   "version": "0.1.0",
-  "description": "A meme country: the best meme takes the throne, and the ruler makes the laws.",
+  "description": "One law a day for the internet. Obey or rebel?",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

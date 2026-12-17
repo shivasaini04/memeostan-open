@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { GameState, Side } from "@/lib/game/types";
-import { postJson } from "./client";
+import { post, shareToday } from "./client";
+import Face from "./Face";
+import ReportButton from "./ReportButton";
 import ShareButton from "./ShareButton";
 import { useLocalTime } from "./useLocalTime";
 
@@ -12,31 +14,36 @@ function countdown(ms: number) {
   return `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
 }
 
-/** What can happen tonight. One text for everyone, whichever side they lean to. */
+/** What can happen when voting ends. One text for everyone, whichever side they lean to. */
 function Stakes({ me, ruler }: GameState) {
-  if (!ruler) {
-    return <p><strong>The throne is empty.</strong> Vote either way: one of today’s voters gets it, and it could be you.</p>;
-  }
+  const prize = "Vote either way: the best rival law takes the throne, and it could be yours.";
+  if (!ruler) return <p><strong>The throne is empty.</strong> {prize}</p>;
   if (me?.isRuler) return <p>You did not make this law, so nobody can vote you out today.</p>;
-  const { name } = ruler;
-  if (ruler.atStake) {
-    return <p><strong>If rebels win today, {name} is out.</strong> Vote either way: if the ruler falls, the next one could be you.</p>;
-  }
+  if (ruler.atStake) return <p><strong>If rebels win today, {ruler.name} is out.</strong> {prize}</p>;
   if (ruler.mustWrite) {
-    return (
-      <p>
-        {name} did not make this law and cannot be voted out today, but falls without a law for tomorrow.
-        Vote either way: the next ruler could be you.
-      </p>
-    );
+    return <p>{ruler.name} did not make this law, so only falls without one for tomorrow. {prize}</p>;
   }
-  return <p>{name} did not make this law, so {name} is safe today. When a ruler falls, one of that day’s voters is next.</p>;
+  return <p>{ruler.name} did not make this law and is safe today.</p>;
+}
+
+/** What to come back for, once there is nothing left to vote on. */
+function Next({ law, me, ruler, nextLawAt }: GameState) {
+  const back = `Come back in this same browser after ${useLocalTime(nextLawAt)}`;
+  if (me?.isRuler) {
+    return <p><strong>{law.mine ? "If rebels win today, you are out." : "Nobody can vote you out today."}</strong> {back} to see.</p>;
+  }
+  if (ruler && !ruler.atStake && !ruler.mustWrite) return <p>{ruler.name} is safe today. {back} for the next law.</p>;
+  return (
+    <p>
+      {ruler ? `If ${ruler.name} falls, the` : "The"} best rival law takes the throne, or a random voter if there is none.{" "}
+      {back} to see if it’s you.
+    </p>
+  );
 }
 
 function Result({ state, focus }: { state: GameState; focus: boolean }) {
-  const { split, me, ruler } = state;
+  const { split, me } = state;
   const heading = useRef<HTMLHeadingElement>(null);
-  const back = useLocalTime(state.nextLawAt);
 
   // The button that was tapped is gone, so move on to what replaced it.
   useEffect(() => {
@@ -44,9 +51,10 @@ function Result({ state, focus }: { state: GameState; focus: boolean }) {
   }, [focus]);
 
   if (!split || !me) return null;
+  const votes = split.obey + split.rebel > 0;
   const title = me.vote
-    ? `You ${me.vote === "rebel" ? "rebelled" : "obeyed"} with ${split[me.vote]}%`
-    : split.obey + split.rebel
+    ? `${split[me.vote]}% ${me.vote === "rebel" ? "rebelled" : "obeyed"} with you`
+    : votes
       ? `${split.rebel}% rebel against your law`
       : "No votes on your law yet";
 
@@ -55,7 +63,7 @@ function Result({ state, focus }: { state: GameState; focus: boolean }) {
       <h2 ref={heading} tabIndex={-1} className="result">{title}</h2>
       <div>
         <div className="split" role="img" aria-label={`Obey ${split.obey}%, Rebel ${split.rebel}%`}>
-          <div style={{ width: `${split.obey + split.rebel ? split.obey : 50}%` }} />
+          <div style={{ width: `${votes ? split.obey : 50}%` }} />
         </div>
         <p className="split-row" aria-hidden="true">
           <span>Obey {split.obey}%</span>
@@ -63,23 +71,13 @@ function Result({ state, focus }: { state: GameState; focus: boolean }) {
           <span>Rebel {split.rebel}%</span>
         </p>
       </div>
-      {me.inDraw ? (
-        <p className="draw">
-          <strong>You are in the draw{ruler ? `: if ${ruler.name} falls, the next ruler could be you.` : " for the empty throne."}</strong>{" "}
-          Come back after {back} to see if it’s you.
-        </p>
-      ) : me.wroteLaw && me.isRuler ? (
-        <p className="draw"><strong>If rebels win today, you are out.</strong> Come back after {back} to see.</p>
-      ) : (
-        <p className="draw">{me.isRuler ? "You are" : `${ruler?.name} is`} safe tonight. Come back after {back} for the next law.</p>
-      )}
-      <ShareButton what={state} />
+      <div className="small"><Next {...state} /></div>
     </>
   );
 }
 
 export default function VoteCard({ state, now, onState }: { state: GameState; now: number; onState: (s: GameState) => void }) {
-  const { law, ruler } = state;
+  const { law, ruler, split } = state;
   const [busy, setBusy] = useState<Side | null>(null);
   const [justVoted, setJustVoted] = useState("");
   const [error, setError] = useState("");
@@ -88,7 +86,7 @@ export default function VoteCard({ state, now, onState }: { state: GameState; no
     setBusy(side);
     setError("");
     try {
-      onState((await postJson("/api/game/vote", { side })).state);
+      onState((await post("/api/game/vote", { side })).state);
       setJustVoted(law.day);
     } catch (err) {
       setError((err as Error).message);
@@ -97,19 +95,26 @@ export default function VoteCard({ state, now, onState }: { state: GameState; no
     }
   }
 
+  const clock = <time className="clock">{countdown(state.nextLawAt - now)}</time>;
   return (
-    <section className="card yellow" aria-labelledby="law-title">
-      <p className="label">Today’s law of the internet</p>
+    <section className={`card yellow ${split ? "voted" : ""}`} aria-labelledby="law-title">
+      <div className="byline">
+        <Face face={law.by ? law.face : null} size={split ? 40 : 56} />
+        <p>
+          <span className="label">Today’s law in Memeostan</span><br />
+          {!law.by ? "Made by the palace" : ruler?.atStake ? `Made by ${law.by}, the ruler` : `Made by ${law.by}`}
+        </p>
+        {law.by && !law.mine && <ReportButton kind="today" id={law.day} />}
+      </div>
       <h1 id="law-title" className={[...law.text].length > 60 ? "law long" : "law"}>{law.text}</h1>
-      <p>
-        {!law.by
-          ? "Made by the palace"
-          : ruler?.atStake
-            ? `Made by ${law.by}, who rules the internet`
-            : `Made by ${law.by}`}
-      </p>
-      {state.split ? (
-        <Result state={state} focus={justVoted === law.day} />
+      {split ? (
+        <>
+          <Result state={state} focus={justVoted === law.day} />
+          <div className="row spread">
+            <p className="small">Voting ends in {clock}</p>
+            <ShareButton what={shareToday(state)} className="btn plain" />
+          </div>
+        </>
       ) : (
         <>
           <div className="choices">
@@ -119,11 +124,12 @@ export default function VoteCard({ state, now, onState }: { state: GameState; no
               </button>
             ))}
           </div>
+          <p className="quiet">It’s a vote. Nobody checks if you obey.</p>
           {error && <p className="error" role="alert">{error}</p>}
           <Stakes {...state} />
+          <p className="small">Voting ends in {clock}</p>
         </>
       )}
-      <p className="small">Voting ends in <time className="clock">{countdown(state.nextLawAt - now)}</time></p>
     </section>
   );
 }

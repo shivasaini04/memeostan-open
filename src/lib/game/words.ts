@@ -1,15 +1,15 @@
-// Words the ruler may not put in a law, and slurs nobody may post. Matching is whole
+// Words nobody may put in a law, and slurs nobody may post. Matching is whole
 // word only, so "Niger", "snigger", "pakki" or "Scunthorpe" stay legal.
 
 import { tokens } from "./text";
 
-/** Refused in captions and in laws. */
+/** Refused everywhere. */
 const SLURS = [
   "nigger", "nigga", "faggot", "kike", "gook", "wetback", "tranny", "paki", "retard", "retarded",
   "chinki", "chamar", "bhangi", "chuhra", "katua",
 ];
 
-/** Refused in laws only: swearing is fine in a meme, not as the law of the land. */
+/** Refused in laws only: swearing is fine in a reply, not as the law of the land. */
 const ABUSIVE = [
   "fag", "chink", "spic", "coon", "dyke", "hijra", "fuck", "fucker", "fucking", "motherfucker",
   "shit", "bitch", "cunt", "asshole", "bastard", "dick", "cock", "pussy", "penis", "vagina",

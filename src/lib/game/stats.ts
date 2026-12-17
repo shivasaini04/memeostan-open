@@ -19,9 +19,10 @@ export interface DayStats {
   visitors: number; // distinct hashed IPs that loaded the game
   voters: number;
   returningVoters: number; // voters who had also voted on an earlier day
-  posters: number;
-  returningPosters: number; // posters who had also posted on an earlier day
-  shares: number; // share button presses, once per IP for each meme and for the day's law
+  judges: number; // citizens who judged at least one law in the stack
+  writers: number; // citizens who wrote a rival law
+  repliers: number;
+  shares: number; // share button presses, once per IP for each law
 }
 
 /** The last 14 UTC days, newest first. */
@@ -30,22 +31,19 @@ export async function dailyStats(): Promise<DayStats[]> {
   const days = Array.from({ length: 14 }, (_, i) => dayOf(now() - i * DAY_MS));
   const rows = await stats.find({ day: { $gte: days[13] } }).toArray();
   const first = await stats
-    .aggregate<{ _id: { kind: string; who: string }; day: string }>([
-      { $match: { kind: { $in: ["vote", "post"] } } },
-      { $group: { _id: { kind: "$kind", who: "$who" }, day: { $min: "$day" } } },
-    ])
+    .aggregate<{ _id: string; day: string }>([{ $match: { kind: "vote" } }, { $group: { _id: "$who", day: { $min: "$day" } } }])
     .toArray();
-  const firstDay = new Map(first.map((f) => [`${f._id.kind}:${f._id.who}`, f.day]));
+  const firstVote = new Map(first.map((f) => [f._id, f.day]));
   return days.map((day) => {
     const of = (kind: StatDoc["kind"]) => rows.filter((r) => r.day === day && r.kind === kind);
-    const returning = (kind: "vote" | "post") => of(kind).filter((r) => firstDay.get(`${kind}:${r.who}`)! < day).length;
     return {
       day,
       visitors: of("visit").length,
       voters: of("vote").length,
-      returningVoters: returning("vote"),
-      posters: of("post").length,
-      returningPosters: returning("post"),
+      returningVoters: of("vote").filter((v) => firstVote.get(v.who)! < day).length,
+      judges: of("judge").length,
+      writers: of("law").length,
+      repliers: of("reply").length,
       shares: of("share").length,
     };
   });

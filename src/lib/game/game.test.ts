@@ -1,22 +1,28 @@
 // Runs against a real MongoDB, only ever the memeostan_test database.
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { Binary } from "mongodb";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { POST as adminRoute } from "../../app/api/admin/route";
-import { POST as postRoute } from "../../app/api/game/post/route";
-import { POST as upvoteRoute } from "../../app/api/game/upvote/route";
+import { POST as judgeRoute } from "../../app/api/game/judge/route";
+import { GET as gameRoute } from "../../app/api/game/route";
 import { POST as voteRoute } from "../../app/api/game/vote/route";
 import { GET as imageRoute } from "../../app/api/meme/[id]/image/route";
+import { shareLaw, shareToday } from "../../components/game/client";
 import { connectToDatabase } from "../mongodb";
-import { createPost, crown, deleteMeme, recordShare, seed, upvote, vote, writeLaw } from "./actions";
+import { crown, deleteMeme, recordShare, vote, writeLaw } from "./actions";
+import { FACES } from "./faces";
+import { FILLER, fillerFor, fillerId } from "./filler";
 import { palaceLaw, parseLaw, PREPARED } from "./laws";
-import { getMeme, getMemeImage, getState } from "./store";
-import { hasSlur, isAbusive } from "./words";
-import { LINES, linesFor } from "./officials";
-import { lawLabel, shareOf } from "../../components/game/client";
-import { GET as gameRoute } from "../../app/api/game/route";
+import { getMeme } from "./memes";
+import { changeMe, recordOf } from "./players";
+import { getReplies, reply } from "./replies";
+import { listReported, remove, report, restore } from "./reports";
+import { getLaw, judge, nextLaws, writeRival } from "./rivals";
+import { liking, percent, verdict } from "./score";
 import { dailyStats } from "./stats";
-import { percent } from "./throne";
+import { getState } from "./store";
 import { DAY_MS, dayOf, setClock } from "./time";
 import type { Side } from "./types";
+import { hasSlur, isAbusive } from "./words";
 
 process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/memeostan_test";
 
@@ -45,18 +51,30 @@ afterAll(async () => {
 });
 
 const uid = (n: number) => n.toString(16).padStart(32, "0");
-let seq = 0;
-/** Posting needs a vote first. */
-const post = async (who: number, caption = `meme number ${++seq}`, side: Side = "obey") => {
-  await cast(who, side).catch(() => {});
-  return (await createPost(uid(who), `ip${who}-${++seq}`, { caption })).meme;
-};
 const cast = (who: number, side: Side, ip = `vip${who}`) => vote(uid(who), ip, side);
-const up = (who: number, id: string) => upvote(uid(who), `vip${who}`, id);
 const nameOf = async (who: number) => (await getState(uid(who))).me!.name;
 const ruler = async () => (await getState(null)).ruler;
 const isRuler = async (who: number) => !!(await getState(uid(who))).me?.isRuler;
 const day = () => dayOf(t);
+
+/** A citizen votes and writes a rival law; returns its id. */
+async function rival(who: number, text = `Law number ${who}.`, side: Side = "obey") {
+  await cast(who, side).catch(() => {});
+  await writeRival(uid(who), `wip${who}`, text);
+  return (await getState(uid(who))).myLaw!.id;
+}
+let stranger = 1000;
+/** Fresh strangers judge a law: so many obey, so many rebel. */
+async function judged(id: string, obey: number, rebel: number) {
+  for (let i = 0; i < obey + rebel; i++) {
+    const n = ++stranger;
+    await judge(uid(n), `jip${n}`, id, i < obey ? "obey" : "rebel");
+  }
+}
+const clear = async () => {
+  const { db } = await testDb();
+  for (const c of await db.collections()) await c.deleteMany({});
+};
 
 /** Player 1 rules under their own law, with votes from players 2, 3, … */
 async function reignOf1(...sides: Side[]) {
@@ -98,7 +116,7 @@ describe("laws", () => {
     await cast(2, "obey");
     expect((await getState(uid(2))).nextLaw).toBeNull();
     t += DAY_MS;
-    expect((await getState(null)).law).toEqual({ day: day(), text: state.nextLaw, by: state.me!.name });
+    expect((await getState(null)).law).toEqual({ day: day(), text: state.nextLaw, by: state.me!.name, face: state.me!.face, mine: false });
   });
 });
 
@@ -116,16 +134,16 @@ describe("voting", () => {
     await cast(1, "rebel");
   });
 
-  it("allows 5 votes a day per IP, for friends voting together too", async () => {
-    const five = await Promise.allSettled([1, 2, 3, 4, 5].map((n) => cast(n, "obey", "wifi")));
-    expect(five.every((r) => r.status === "fulfilled")).toBe(true);
-    await expect(cast(6, "obey", "wifi")).rejects.toMatchObject({ status: 429 });
-    await expect(cast(1, "obey", "wifi")).rejects.toMatchObject({ status: 409 });
-    const rush = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => cast(20 + i, "rebel", "cafe")));
-    expect(rush.filter((r) => r.status === "fulfilled")).toHaveLength(5);
-    await cast(6, "obey", "other");
+  it("allows 30 votes a day per network, for a whole café voting at once too", async () => {
+    const rush = await Promise.allSettled(Array.from({ length: 40 }, (_, i) => cast(i + 1, "obey", "wifi")));
+    expect(rush.filter((r) => r.status === "fulfilled")).toHaveLength(30);
+    const voted = rush.findIndex((r) => r.status === "fulfilled") + 1;
+    const refused = rush.findIndex((r) => r.status === "rejected") + 1;
+    await expect(cast(voted, "obey", "wifi")).rejects.toMatchObject({ status: 409 });
+    await expect(cast(refused, "obey", "wifi")).rejects.toMatchObject({ status: 429 });
+    await cast(refused, "obey", "other");
     t += DAY_MS;
-    await cast(7, "obey", "wifi");
+    await cast(99, "obey", "wifi");
   });
 
   it("is not for the ruler under their own law, only under a palace law", async () => {
@@ -140,9 +158,9 @@ describe("voting", () => {
   it("hides the split until you vote, and the total below 20", async () => {
     await reignOf1("rebel", "rebel", "obey");
     expect((await getState(null)).split).toBeNull();
-    await upvote(uid(9), "x", (await post(2)).id); // a known player who has not voted
+    await changeMe(uid(9), "x", { newName: true }); // a known citizen who has not voted
     const fresh = await getState(uid(9));
-    expect(fresh.me).toMatchObject({ vote: null, inDraw: false });
+    expect(fresh.me!.vote).toBeNull();
     expect(fresh.split).toBeNull();
     expect(JSON.stringify(fresh)).not.toContain("67");
     expect((await getState(uid(2))).split).toEqual({ obey: 33, rebel: 67, total: null });
@@ -160,31 +178,20 @@ describe("voting", () => {
     expect(percent({ obey: 0, rebel: 3 })).toEqual({ obey: 0, rebel: 100 });
   });
 
-  it("puts every voter in the draw whenever the throne can change hands, and says so on both sides", async () => {
-    const drawn = async (who: number, side: Side) => (await cast(who, side)).state.me!.inDraw;
-    expect([await drawn(2, "obey"), await drawn(3, "rebel")]).toEqual([true, true]); // empty throne
-    await crown(uid(1));
-    expect((await getState(uid(2))).me!.inDraw).toBe(false); // crowned today: cannot fall tonight
-    await writeLaw(uid(1), "Naps are mandatory.");
-    t += DAY_MS;
-    await getState(null);
-    expect([await drawn(2, "obey"), await drawn(3, "rebel")]).toEqual([true, true]); // at stake
-  });
 });
 
 describe("day end", () => {
-  it("topples the ruler when rebels win, and draws from all voters, both sides", async () => {
+  it("topples the ruler when rebels win; without a rival law it draws from all voters, both sides", async () => {
     const winners = new Set<Side>();
     for (let round = 0; round < 25 && winners.size < 2; round++) {
-      const { db } = await testDb();
-      for (const c of await db.collections()) await c.deleteMany({});
+      await clear();
       await reignOf1("rebel", "rebel", "rebel", "obey", "obey");
       const king = await nameOf(1);
       expect(await ruler()).toMatchObject({ name: king, day: 2, atStake: true });
       t += DAY_MS;
       const state = await getState(null);
       expect(state.ruler).toMatchObject({ day: 1, atStake: false, mustWrite: true });
-      expect(state.law).toEqual({ day: day(), text: palaceLaw(day()), by: null });
+      expect(state.law).toEqual({ day: day(), text: palaceLaw(day()), by: null, face: null, mine: false });
       expect(await isRuler(1)).toBe(false);
       const who = (await Promise.all([2, 3, 4, 5, 6].map(isRuler))).indexOf(true) + 2;
       expect(who).toBeGreaterThanOrEqual(2);
@@ -207,9 +214,8 @@ describe("day end", () => {
       [[], "Nobody voted. K stays on the throne."],
     ];
     for (const [sides, text] of cases) {
-      const { db } = await testDb();
-      for (const c of await db.collections()) await c.deleteMany({});
-      await upvote(uid(9), "x", (await post(8)).id); // someone who has been here before
+      await clear();
+      await changeMe(uid(9), "x", { newName: true }); // someone who has been here before
       await reignOf1(...sides);
       await writeLaw(uid(1), "Naps are still mandatory.");
       t += DAY_MS;
@@ -237,7 +243,7 @@ describe("day end", () => {
     expect(await isRuler(1)).toBe(true);
     expect(await ruler()).toMatchObject({ day: 2, atStake: false, mustWrite: true });
     await cast(1, "rebel"); // votes, but can never draw their own throne
-    expect((await cast(3, "obey")).state.me!.inDraw).toBe(true);
+    await cast(3, "obey");
     t += DAY_MS;
     expect(await isRuler(3)).toBe(true);
     expect((await getState(uid(1))).yesterday).toBe(`50% rebelled. You fell asleep: no new law, no throne. ${await nameOf(3)} rules now.`);
@@ -280,22 +286,13 @@ describe("day end", () => {
     // Survived, ruled a day nobody came, wrote nothing, fell asleep; nobody to pick.
     for (const s of states) {
       expect(s.ruler).toBeNull();
-      expect(s.law).toEqual({ day: day(), text: palaceLaw(day()), by: null });
+      expect(s.law).toEqual({ day: day(), text: palaceLaw(day()), by: null, face: null, mine: false });
       expect(s.yesterday).toBeNull();
       expect(s.history[0]).toContain("fell asleep");
     }
     await cast(5, "obey");
     t += DAY_MS;
     expect(await isRuler(5)).toBe(true);
-  });
-
-  it("ignores memes and upvotes", async () => {
-    await reignOf1("obey", "obey");
-    const rebel = await post(4, "down with naps", "rebel");
-    for (const n of [5, 6, 7, 8]) await up(n, rebel.id);
-    await writeLaw(uid(1), "Naps are still mandatory.");
-    t += DAY_MS;
-    expect(await isRuler(1)).toBe(true);
   });
 
   it("lets an admin crown a player during the day, keeping the law and votes", async () => {
@@ -305,7 +302,8 @@ describe("day end", () => {
     const state = await getState(uid(9));
     expect(state.law.text).toBe("Naps are mandatory.");
     expect(state.ruler).toMatchObject({ day: 1, atStake: false, mustWrite: false });
-    expect(state.me).toMatchObject({ isRuler: true, wroteLaw: false });
+    expect(state.me).toMatchObject({ isRuler: true });
+    expect(state.law.mine).toBe(false);
     expect(state.nextLaw).toBeNull();
     await writeLaw(uid(9), "Replaces the old one.");
     t += DAY_MS;
@@ -328,12 +326,11 @@ describe("data from before daily votes", () => {
     t = MONDAY + 3 * DAY_MS + 5 * 3_600_000;
     const states = await Promise.all(Array.from({ length: 8 }, () => getState(uid(1))));
     for (const s of states) {
-      expect(s.ruler).toEqual({ name: "Old Ruler 1", day: 4, atStake: false, mustWrite: false });
-      expect(s.law).toEqual({ day: day(), text: palaceLaw(day()), by: null });
+      expect(s.ruler).toMatchObject({ name: "Old Ruler 1", day: 4, atStake: false, mustWrite: false });
+      expect(s.law).toEqual({ day: day(), text: palaceLaw(day()), by: null, face: null, mine: false });
       expect(s.me!.isRuler).toBe(true);
     }
     for (const n of [2, 3, 4]) await cast(n, "rebel");
-    expect((await getState(uid(2))).me!.inDraw).toBe(false);
     t += DAY_MS; // also when that crosses into a new week
     expect(await ruler()).toMatchObject({ name: "Old Ruler 1", day: 5, mustWrite: true });
     await cast(5, "obey");
@@ -352,7 +349,7 @@ describe("data from before daily votes", () => {
     const own = { by: "Old Ruler 1", reignId: `${week}:1`, at: week };
     await insert("g_laws", { _id: "2027-01-04", text: "Old law.", ...own }, { _id: "2027-01-05", text: "Next old law.", ...own });
     const state = await getState(uid(1));
-    expect(state.law).toEqual({ day: "2027-01-04", text: "Old law.", by: "Old Ruler 1" });
+    expect(state.law).toMatchObject({ day: "2027-01-04", text: "Old law.", by: "Old Ruler 1", mine: true });
     expect(state.ruler!.atStake).toBe(true);
     expect(state.nextLaw).toBe("Next old law.");
     await expect(cast(1, "obey")).rejects.toMatchObject({ status: 403 });
@@ -376,16 +373,31 @@ describe("data from before daily votes", () => {
     expect(state.law.text).toBe(palaceLaw("2027-01-04"));
   });
 
-  it("still opens old memes and upvotes", async () => {
+  it("still opens old memes and their pictures, and an admin can delete them", async () => {
     const id = "a".repeat(24);
+    const png = Buffer.from("89504e470d0a1a0a0000", "hex");
     await insert("g_memes", {
       _id: id, uid: uid(3), author: "Old Goat 11", caption: "hi", captionKey: "hi", week, createdAt: t - 1000, upvotes: 1, crownVotes: 1,
-      verdict: "GUILTY", law: 'Every meme must mention "potato".', lawKind: "require_word", reignId: `${week}:1`, hasImage: false, point: true,
+      verdict: "GUILTY", law: 'Every meme must mention "potato".', lawKind: "require_word", reignId: `${week}:1`, hasImage: true, point: true,
     });
+    await insert("g_images", { _id: id, data: new Binary(png), type: "image/png" });
     await insert("g_votes", { memeId: id, uid: uid(4), ip: "q", createdAt: t });
-    expect(await getMeme(id, uid(4))).toMatchObject({ side: "rebel", voted: true, upvotes: 1, law: 'Every meme must mention "potato".' });
-    expect((await getState(null)).memes.map((m) => m.id)).toContain(id);
-    await up(5, id);
+    expect(await getMeme(id)).toMatchObject({ side: "rebel", author: "Old Goat 11", law: 'Every meme must mention "potato".' });
+    const res = await imageRoute(new Request("http://x"), { params: Promise.resolve({ id }) });
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(Buffer.from(await res.arrayBuffer())).toEqual(png);
+    await deleteMeme(id);
+    expect(await getMeme(id)).toBeNull();
+    expect(await (await testDb()).db.collection("g_votes").countDocuments()).toBe(0);
+  });
+
+  it("gives an old player a face and keeps their name", async () => {
+    await insert("g_players", { _id: uid(1), name: "Old Goat 11", createdAt: week - DAY_MS, streak: 3, lastPostDay: "2027-01-03" });
+    const { me } = await getState(uid(1));
+    expect(me!.name).toBe("Old Goat 11");
+    expect(FACES).toContain(me!.face);
+    await cast(1, "obey");
+    expect((await getState(uid(1))).me).toMatchObject({ name: "Old Goat 11", face: me!.face });
   });
 });
 
@@ -400,273 +412,405 @@ describe("abuse", () => {
     for (const w of ["fuck", "fuuuuck", "chutiya", "bhenchod", "randi"]) expect(isAbusive(w), w).toBe(true);
   });
 
-  it("refuses them in captions and laws", async () => {
-    await expect(createPost(uid(1), "a", { caption: "such a f4ggot" })).rejects.toMatchObject({ status: 400 });
+  it("refuses them in laws of any kind and slurs in replies", async () => {
+    const id = await rival(2);
+    await expect(reply(uid(3), "a", id, "such a f4ggot")).rejects.toMatchObject({ status: 400 });
+    await cast(4, "obey");
     await crown(uid(1));
     for (const text of ["Everyone is a chutiya.", "Say n i g g e r today.", "Fuck the goat."]) {
       await expect(writeLaw(uid(1), text)).rejects.toMatchObject({ status: 400 });
+      await expect(writeRival(uid(4), "a", text)).rejects.toMatchObject({ status: 400 });
     }
     await writeLaw(uid(1), "Bring a pakki excuse.");
+  });
+});
+
+describe("rival laws", () => {
+  it("are one a day, after voting, never from the ruler, never twice the same", async () => {
+    await expect(writeRival(uid(1), "a", "Naps for all.")).rejects.toMatchObject({ status: 403 });
+    await cast(1, "obey");
+    const both = await Promise.allSettled(["Naps for all.", "Two naps for all."].map((x) => writeRival(uid(1), "a", x)));
+    expect(both.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    for (const bad of ["ab", "x".repeat(121), { $ne: "" }]) await expect(writeRival(uid(1), "a", bad)).rejects.toMatchObject({ status: 400 });
+    const { text } = (await getState(uid(1))).myLaw!;
+    await cast(2, "obey");
+    await expect(writeRival(uid(2), "b", text.toUpperCase())).rejects.toMatchObject({ status: 409 });
+    await crown(uid(3));
+    await cast(3, "obey");
+    await expect(writeRival(uid(3), "c", "Mine too.")).rejects.toMatchObject({ status: 403 });
+    t += DAY_MS;
+    expect((await getState(uid(1))).myLaw).toBeNull();
+    await rival(1, "A new day, a new law.");
+  });
+
+  it("are judged once per citizen, never by their writer, with real counts", async () => {
+    const id = await rival(1);
+    await expect(judge(uid(1), "a", id, "obey")).rejects.toMatchObject({ status: 403 });
+    const twice = await Promise.allSettled([judge(uid(2), "a", id, "obey"), judge(uid(2), "b", id, "rebel")]);
+    expect(twice.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    for (const bad of ["nope", "f".repeat(24), undefined, { $ne: null }]) {
+      await expect(judge(uid(3), "a", bad, "obey")).rejects.toMatchObject({ status: 404 });
+    }
+    await expect(judge(uid(3), "a", id, "maybe")).rejects.toMatchObject({ status: 400 });
+    await Promise.all(Array.from({ length: 8 }, (_, i) => judge(uid(10 + i), `n${i}`, id, i < 6 ? "obey" : "rebel")));
+    const law = (await getState(uid(1))).myLaw!;
+    expect(law.judged).toBe(9);
+    const db = (await testDb()).db;
+    expect(await db.collection("g_judgments").countDocuments({ lawId: id })).toBe(9);
+    expect(await getLaw(id, uid(10))).toMatchObject({ side: "obey", judged: 9, mine: false });
+    await reply(uid(10), "a", id, "Finally.");
+    expect((await getState(uid(1))).myLaw!.replies).toBe(1);
+  });
+
+  it("take at most 30 judgments from one network", async () => {
+    const id = await rival(1);
+    const rush = await Promise.allSettled(Array.from({ length: 36 }, (_, i) => judge(uid(100 + i), "cafe", id, "obey")));
+    expect(rush.filter((r) => r.status === "fulfilled")).toHaveLength(30);
+    expect((await getLaw(id, null))!.judged).toBe(30);
+  });
+
+  it("say so instead of a percentage below five judgments", async () => {
+    const law = (await getLaw(await rival(1), null))!;
+    expect(verdict({ ...law, judged: 4, obey: 4 })).toMatch(/one of the first/);
+    expect(verdict({ ...law, judged: 5, obey: 3 })).toBe("60% would obey");
+  });
+});
+
+describe("the stack", () => {
+  const ids = async (who: number, skip: string[] = []) => (await nextLaws(uid(who), skip)).map((l) => l.id);
+
+  it("serves the least judged citizens' laws first, then the palace's, never one twice", async () => {
+    const old = [];
+    for (const n of [1, 2, 3, 4, 5]) {
+      old.push(await rival(n));
+      await judged(old[n - 1], 10, 0);
+    }
+    const fresh = [await rival(6), await rival(7)];
+    const first = await nextLaws(uid(9), []);
+    expect(first).toHaveLength(8);
+    expect(new Set(first.slice(0, 2).map((l) => l.id))).toEqual(new Set(fresh));
+    expect(new Set(first.slice(2, 7).map((l) => l.id))).toEqual(new Set(old));
+    expect(first[7]).toMatchObject({ palace: true, name: "Palace", face: null });
+    expect(first.every((l) => l.side === null && !l.mine)).toBe(true);
+    expect(await ids(6)).not.toContain(fresh[0]);
+
+    const seen: string[] = [];
+    for (let batch = await ids(9); batch.length; batch = await ids(9, seen.slice(-20))) {
+      for (const id of batch) {
+        await judge(uid(9), "a", id, "obey");
+        seen.push(id);
+      }
+    }
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(seen).toHaveLength(7 + 15);
+    expect(await ids(9)).toEqual([]);
+    expect(await nextLaws(null, [])).toEqual([]);
+  });
+
+  it("varies the order of equally judged laws", async () => {
+    for (let n = 1; n <= 6; n++) await rival(n);
+    const orders = new Set<string>();
+    for (let i = 0; i < 12; i++) orders.add((await ids(9)).slice(0, 6).join());
+    expect(orders.size).toBeGreaterThan(1);
+  });
+
+  it("has enough clean palace laws, 15 a day, unlike the main list, that stay judged", async () => {
+    expect(FILLER.length).toBeGreaterThanOrEqual(60);
+    expect(new Set([...FILLER, ...PREPARED]).size).toBe(FILLER.length + PREPARED.length);
+    for (const text of FILLER) {
+      expect(parseLaw(text), text).toBe(text);
+      expect(isAbusive(text), text).toBe(false);
+    }
+    const days = Array.from({ length: FILLER.length / 15 }, (_, i) => fillerFor(dayOf(MONDAY + i * DAY_MS)));
+    expect(days.every((d) => d.length === 15)).toBe(true);
+    expect(new Set(days.flat()).size).toBe(FILLER.length);
+
+    const batches = await Promise.all(Array.from({ length: 8 }, () => ids(9)));
+    expect(batches.every((b) => b.length === 8)).toBe(true);
+    const id = fillerId(fillerFor(day())[0]);
+    await judge(uid(9), "a", id, "obey");
+    t += days.length * DAY_MS; // the same 15 come round
+    const skip: string[] = [];
+    for (let b = await ids(9); b.length; b = await ids(9, skip)) skip.push(...b);
+    expect(skip).toHaveLength(14);
+    expect(skip).not.toContain(id);
+  });
+});
+
+describe("succession", () => {
+  it("ranks by what is surely liked, not by the bare share", () => {
+    expect(liking(40, 45)).toBeGreaterThan(liking(3, 3));
+    expect(liking(45, 50)).toBeGreaterThan(liking(40, 50));
+    expect(liking(0, 0)).toBe(0);
+    expect(liking(0, 10)).toBeCloseTo(0);
+  });
+
+  it("gives the throne to the best liked law, which is the law from its writer's first day", async () => {
+    await reignOf1("rebel", "rebel", "rebel");
+    const few = await rival(10, "Three fans.", "rebel");
+    t += 1000;
+    const best = await rival(11, "Well liked.", "rebel");
+    const early = await rival(12, "Not enough.", "rebel");
+    await judged(few, 3, 0);
+    await judged(best, 12, 1);
+    await judged(early, 2, 0);
+    const filler = fillerId(fillerFor(day())[0]);
+    await nextLaws(uid(50), []);
+    await judged(filler, 25, 0);
+    t += DAY_MS;
+    const states = await Promise.all(Array.from({ length: 10 }, () => getState(uid(11))));
+    const king = await nameOf(1);
+    for (const s of states) {
+      expect(s.me!.isRuler).toBe(true);
+      expect(s.law).toMatchObject({ text: "Well liked.", by: s.me!.name, face: s.me!.face, mine: true });
+      expect(s.ruler).toMatchObject({ day: 1, atStake: true, mustWrite: true });
+      expect(s.yesterday).toBe(`100% rebelled. ${king} has fallen. Your law won, so you rule now. 13 strangers judged your law: 92% would obey.`);
+      expect(s.history[0]).toBe(`Rebels threw out ${king} with 100%. ${s.me!.name} had the best rival law and took over.`);
+    }
+    await expect(cast(11, "obey")).rejects.toMatchObject({ status: 403 });
+    // At stake at once: rebels can end it the same day.
+    for (const n of [2, 3, 4]) await cast(n, "rebel");
+    await writeLaw(uid(11), "Unused.");
+    t += DAY_MS;
+    expect(await isRuler(11)).toBe(false);
+  });
+
+  it("settles a tie for the earliest law", async () => {
+    const first = await rival(5, "First.");
+    t += 1000;
+    const second = await rival(4, "Second.");
+    await judged(second, 4, 1);
+    await judged(first, 4, 1);
+    t += DAY_MS;
+    expect((await getState(null)).law.text).toBe("First.");
+  });
+
+  it("works the same when the ruler falls asleep or the throne is empty, and not when they survive", async () => {
+    await judged(await rival(2, "For the empty throne."), 3, 0);
+    t += DAY_MS;
+    expect((await getState(null)).law.text).toBe("For the empty throne.");
+    await judged(await rival(3, "While you slept."), 3, 1);
+    t += DAY_MS; // 2 wrote nothing
+    expect(await isRuler(3)).toBe(true);
+    await writeLaw(uid(3), "Still here.");
+    await judged(await rival(4, "Good but unlucky."), 9, 0);
+    t += DAY_MS;
+    expect((await getState(null)).law.text).toBe("Still here.");
+  });
+
+  it("never picks the fallen ruler, an unloved law, or one that is hidden or deleted", async () => {
+    await crown(uid(1));
+    t += DAY_MS;
+    await cast(1, "obey");
+    const { db } = await testDb(); // the ruler has no way to write one, so it is put there
+    await db.collection("g_rivals").insertOne({ uid: uid(1), text: "By the ruler.", at: t, day: day(), key: "x", judged: 20, obey: 20 });
+    await judged(await rival(2, "Hated."), 0, 9);
+    const hidden = await rival(3, "Hidden.");
+    const deleted = await rival(4, "Deleted.");
+    await judged(hidden, 9, 0);
+    await judged(deleted, 9, 0);
+    for (const n of [5, 6, 7]) await report(uid(n), `rip${n}`, "law", hidden);
+    await remove("law", deleted);
+    t += DAY_MS;
+    const state = await getState(null);
+    expect(state.law.by).toBeNull();
+    expect(state.history[0]).toContain("was drawn from the voters");
+    expect(await isRuler(1)).toBe(false);
+  });
+});
+
+describe("replies", () => {
+  it("are short, public, named and limited", async () => {
+    const id = await rival(1);
+    for (const bad of ["", "  ", "x".repeat(141), { $ne: "" }]) await expect(reply(uid(2), "a", id, bad)).rejects.toMatchObject({ status: 400 });
+    await expect(reply(uid(2), "a", "f".repeat(24), "hi")).rejects.toMatchObject({ status: 404 });
+    t += 1000;
+    await reply(uid(2), "a", id, "x".repeat(140));
+    t += 1000;
+    const list = await reply(uid(1), "b", id, "Thank you.");
+    expect(list.map((r) => [r.text.length, r.mine])).toEqual([[140, false], [10, true]]);
+    expect(list[0]).toMatchObject({ name: await nameOf(2), face: expect.any(String) });
+    expect((await getReplies(id, null)).every((r) => !r.mine)).toBe(true);
+    expect(JSON.stringify(list)).not.toContain(uid(2));
+    const burst = await Promise.allSettled(Array.from({ length: 8 }, () => reply(uid(2), "a", id, "again")));
+    expect(burst.filter((r) => r.status === "fulfilled")).toHaveLength(4);
+    t += 10 * 60_000 + 1;
+    await reply(uid(2), "a", id, "Later.");
+  });
+});
+
+describe("reports", () => {
+  it("hide a law after 3 citizens on 3 networks, and an admin can bring it back for good", async () => {
+    const id = await rival(1);
+    await expect(report(uid(1), "a", "law", id)).rejects.toMatchObject({ status: 403 });
+    for (const [who, ip] of [[2, "a"], [2, "b"], [2, "c"], [3, "a"], [4, "b"]] as const) await report(uid(who), ip, "law", id);
+    expect(await getLaw(id, null)).not.toBeNull(); // 3 citizens, but on 2 networks
+    expect((await nextLaws(uid(2), [])).map((l) => l.id)).not.toContain(id); // gone for who reported it
+    await report(uid(5), "c", "law", id);
+    expect(await getLaw(id, null)).toBeNull();
+    await expect(judge(uid(6), "a", id, "obey")).rejects.toMatchObject({ status: 404 });
+    await expect(getReplies(id, null)).rejects.toMatchObject({ status: 404 });
+    expect((await getState(uid(1))).myLaw!.hidden).toBe(true);
+    expect(await listReported()).toEqual([{ kind: "law", id, text: "Law number 1.", reports: 4, networks: 3, status: "hidden", cleared: false }]);
+
+    await restore("law", id);
+    for (const n of [7, 8, 9]) await report(uid(n), `z${n}`, "law", id);
+    expect(await getLaw(id, null)).not.toBeNull();
+  });
+
+  it("hide replies too, and never touch palace laws", async () => {
+    const id = await rival(1);
+    const [{ id: r }] = await reply(uid(2), "a", id, "rude");
+    for (const n of [3, 4, 5]) await report(uid(n), `r${n}`, "reply", r);
+    expect(await getReplies(id, null)).toEqual([]);
+    expect((await getLaw(id, null))!.replies).toBe(0);
+    await restore("reply", r);
+    expect(await getReplies(id, null)).toHaveLength(1);
+    await remove("reply", r);
+    expect(await getReplies(id, null)).toEqual([]);
+    expect(await listReported()).toEqual([]);
+
+    const [palace] = (await nextLaws(uid(9), [])).filter((l) => l.palace);
+    await expect(report(uid(3), "a", "law", palace.id)).rejects.toMatchObject({ status: 404 });
+    await expect(report(uid(3), "a", "today", day())).rejects.toMatchObject({ status: 404 });
+    for (const [kind, what] of [["meme", id], ["law", { $ne: "" }]]) {
+      await expect(report(uid(3), "a", kind, what)).rejects.toMatchObject({ status: 400 });
+    }
+  });
+
+  it("flag the law in force instead of hiding it, also through its own page", async () => {
+    const id = await rival(2, "From the stack.");
+    await judged(id, 5, 0);
+    t += DAY_MS;
+    await report(uid(5), "a", "today", day());
+    await report(uid(6), "b", "law", id);
+    await report(uid(7), "c", "law", id);
+    const state = await getState(null);
+    expect(state.law.text).toBe("From the stack.");
+    expect(await getLaw(id, null)).not.toBeNull();
+    expect(await listReported()).toMatchObject([{ kind: "today", id: day(), status: "flagged", reports: 3 }]);
+    await remove("today", day());
+    expect((await getState(null)).law).toMatchObject({ text: palaceLaw(day()), by: null });
+    expect((await getState(null)).ruler!.atStake).toBe(false);
+    expect(await getLaw(id, null)).toBeNull();
+    expect(await listReported()).toEqual([]);
+  });
+
+  it("leave a deleted law gone, with no second try that day", async () => {
+    const id = await rival(1);
+    await remove("law", id);
+    await expect(restore("law", id)).rejects.toMatchObject({ status: 404 });
+    await expect(writeRival(uid(1), "a", "Again.")).rejects.toMatchObject({ status: 409 });
+    expect((await getState(uid(1))).myLaw).toMatchObject({ hidden: true, text: "" });
+  });
+});
+
+describe("citizens", () => {
+  it("get a name and face on their first action, and can re-roll and change them everywhere", async () => {
+    expect((await getState(uid(1))).me).toBeNull();
+    const id = await rival(1);
+    const before = (await getState(uid(1))).me!;
+    expect(FACES).toContain(before.face);
+    const face = FACES.find((f) => f !== before.face)!;
+    await changeMe(uid(1), "a", { face });
+    await changeMe(uid(1), "a", { newName: true });
+    const after = (await getState(uid(1))).me!;
+    expect(after).toMatchObject({ face });
+    expect(await getLaw(id, null)).toMatchObject({ name: after.name, face });
+    for (const bad of [{ face: "../secret" }, { face: 5 }, {}, { newName: "King Bob" }]) {
+      await expect(changeMe(uid(1), "a", bad)).rejects.toMatchObject({ status: 400 });
+    }
+  });
+
+  it("see what they have done", async () => {
+    expect(await recordOf(uid(1))).toEqual({ days: 0, laws: 0, reigns: 0 });
+    await judged(await rival(1), 3, 0);
+    t += DAY_MS;
+    await getState(null);
+    await writeLaw(uid(1), "Second law.");
+    t += DAY_MS;
+    await getState(null);
+    expect(await recordOf(uid(1))).toEqual({ days: 3, laws: 2, reigns: 1 });
   });
 });
 
 describe("sharing and stats", () => {
   it("shares the law and the question, never the split", async () => {
     await reignOf1("rebel", "rebel", "obey");
-    const state = await getState(uid(2));
-    expect(shareOf(state)).toEqual({ text: "Today’s law of the internet: “Naps are mandatory.” Obey or rebel?", path: `/?d=${day()}` });
-    expect(shareOf(await getState(uid(1))).text).toBe("I rule the internet today. My law: “Naps are mandatory.” Obey or rebel?");
-    const meme = await post(2, "no");
-    expect(shareOf(meme).text).toBe("The law: “Naps are mandatory.” I rebelled. Obey or rebel?");
-    expect(shareOf((await getMeme(meme.id))!).text).toContain(`${meme.author} rebelled.`);
+    expect(shareToday(await getState(uid(2)))).toMatchObject({ text: "Today’s law in Memeostan: “Naps are mandatory.” Obey or rebel?", path: `/?d=${day()}` });
+    expect(shareToday(await getState(uid(1))).text).toBe("I rule Memeostan today. My law: “Naps are mandatory.” Obey or rebel?");
+    const id = await rival(2, "Socks are optional.");
+    expect(shareLaw((await getLaw(id, uid(2)))!)).toEqual({ text: "My law for Memeostan: “Socks are optional.” Obey or rebel?", path: `/l/${id}`, lawId: id });
   });
 
-  it("labels memes from earlier laws", async () => {
-    const meme = await post(1);
-    const label = async () => {
-      const { law, now } = await getState(null);
-      return lawLabel(meme, law.text, now).label;
-    };
-    expect(await label()).toBe("Law");
-    expect(lawLabel(meme, "Something else.", t).label).toBe("Earlier law");
-    t += DAY_MS;
-    expect(await label()).toBe("Yesterday’s law");
-    t += DAY_MS;
-    expect(await label()).toBe("Earlier law");
-  });
-
-  it("counts visitors, voters, posters, the returning ones and shares per day", async () => {
+  it("counts visitors, voters, judges, writers, repliers and shares per day", async () => {
     const visit = (ip: string) => gameRoute(new Request("http://x/api/game", { headers: { "x-forwarded-for": ip } }));
+    await crown(uid(99)); // so that nobody below is drawn for an empty throne
     await visit("1.1.1.1");
-    await post(1);
+    await cast(1, "obey");
     await cast(3, "obey");
     t += DAY_MS;
     await Promise.all([visit("1.1.1.1"), visit("1.1.1.1"), visit("2.2.2.2")]);
-    const meme = await post(1);
-    await post(1);
-    await post(2);
+    const id = await rival(1);
+    await cast(2, "obey");
     await cast(3, "rebel");
-    for (const id of [meme.id, meme.id, undefined, undefined]) await recordShare("a", id);
+    await judge(uid(2), "a", id, "obey");
+    await judge(uid(2), "a", fillerId(fillerFor(day())[0]), "obey").catch(() => {});
+    await reply(uid(2), "a", id, "Yes.");
+    for (const what of [id, id, undefined, undefined]) await recordShare("a", what);
     await expect(recordShare("a", "nope")).rejects.toMatchObject({ status: 404 });
     const days = await dailyStats();
     expect(days).toHaveLength(14);
-    expect(days[0]).toMatchObject({ visitors: 2, voters: 3, returningVoters: 2, posters: 2, returningPosters: 1, shares: 2 });
-    expect(days[1]).toMatchObject({ visitors: 1, voters: 2, returningVoters: 0, posters: 1, returningPosters: 0, shares: 0 });
-  });
-});
-
-describe("official memes", () => {
-  const png = Buffer.from("89504e470d0a1a0a0000", "hex");
-
-  it("are labelled, and never vote or count", async () => {
-    const { meme } = await seed("Royal Goat", "rebel", { caption: "boo", image: png });
-    expect(meme).toMatchObject({ official: true, author: "Royal Goat", side: "rebel", mine: false });
-    await up(2, meme.id);
-    await recordShare("a", meme.id);
-    expect((await dailyStats())[0]).toMatchObject({ voters: 0, posters: 0, shares: 0 });
-    t += DAY_MS;
-    expect(await ruler()).toBeNull();
-    await deleteMeme(null, meme.id);
-    expect(await getMeme(meme.id)).toBeNull();
-  });
-
-  it("need the admin key", async () => {
-    process.env.ADMIN_KEY = "sesame";
-    const body = new FormData();
-    body.set("op", "seed");
-    body.set("name", "Tax Pigeon");
-    body.set("caption", "mine now");
-    body.set("image", new Blob([png]), "a.png");
-    const call = (key: string) =>
-      adminRoute(new Request("http://x/api/admin", { method: "POST", body, headers: { "x-admin-key": key } }));
-    expect((await call("wrong")).status).toBe(403);
-    expect((await (await call("sesame")).json()).meme.official).toBe(true);
-    delete process.env.ADMIN_KEY;
-  });
-});
-
-describe("posting limits", () => {
-  it("needs a vote first and takes its side; the ruler defends their own law", async () => {
-    await expect(createPost(uid(1), "a", { caption: "x" })).rejects.toMatchObject({ status: 403 });
-    expect((await post(2, "no", "rebel")).side).toBe("rebel");
-    await reignOf1();
-    expect((await createPost(uid(1), "a", { caption: "mine" })).meme).toMatchObject({ side: "obey", law: "Naps are mandatory." });
-    await expect(createPost(uid(2), "a", { caption: "y" })).rejects.toMatchObject({ status: 403 }); // voted yesterday
-  });
-
-  it("refuses bad captions and images", async () => {
-    for (const c of ["", "  ​ ", "x".repeat(201), { $gt: "" }]) {
-      await expect(createPost(uid(1), "a", { caption: c })).rejects.toMatchObject({ status: 400 });
-    }
-    await expect(createPost(uid(1), "a", { caption: "x", image: Buffer.from("<svg/>") })).rejects.toMatchObject({ status: 400 });
-    await expect(createPost(uid(1), "a", { caption: "x", image: Buffer.alloc(300 * 1024 + 1) })).rejects.toMatchObject({ status: 413 });
-  });
-
-  it("stores, serves and deletes a picture", async () => {
-    const png = Buffer.from("89504e470d0a1a0a0000", "hex");
-    await cast(1, "obey");
-    const { meme } = await createPost(uid(1), "a", { caption: "look", image: png });
-    expect(meme.imageUrl).toBe(`/api/meme/${meme.id}/image`);
-    expect(await getMemeImage(meme.id)).toEqual({ data: png, type: "image/png" });
-    const res = await imageRoute(new Request("http://x"), { params: Promise.resolve({ id: meme.id }) });
-    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
-    await up(2, meme.id);
-    await deleteMeme(null, meme.id);
-    expect(await getMeme(meme.id)).toBeNull();
-    expect(await getMemeImage(meme.id)).toBeNull();
-    expect(await (await testDb()).db.collection("g_votes").countDocuments()).toBe(0);
-  });
-
-  it("allows 5 posts per 10 minutes per IP, even all at once", async () => {
-    for (let n = 0; n < 12; n++) await cast(n, "obey");
-    const all = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => createPost(uid(i), "same", { caption: `burst ${i}` })));
-    expect(all.filter((r) => r.status === "fulfilled")).toHaveLength(5);
-    await expect(createPost(uid(1), "same", { caption: "later" })).rejects.toMatchObject({ status: 429 });
-    t += 10 * 60_000 + 1;
-    await createPost(uid(1), "same", { caption: "later" });
-  });
-
-  it("refuses a duplicate caption within the week only", async () => {
-    const all = await Promise.allSettled([1, 2, 3, 4].map((n) => post(n, "Same Joke!")));
-    expect(all.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-    await expect(post(5, "same  jóke")).rejects.toMatchObject({ status: 409 });
-    t += WEEK;
-    await post(5, "same joke");
-  });
-
-});
-
-describe("upvotes", () => {
-  it("counts once per browser and per IP, never your own", async () => {
-    const meme = await post(1);
-    await expect(upvote(uid(1), "other", meme.id)).rejects.toMatchObject({ status: 403 });
-    const all = await Promise.allSettled([
-      upvote(uid(2), "a", meme.id),
-      upvote(uid(2), "a", meme.id),
-      upvote(uid(2), "b", meme.id),
-      upvote(uid(3), "a", meme.id),
-    ]);
-    const counted = all.filter((r) => r.status === "fulfilled").length;
-    expect((await getMeme(meme.id))!.upvotes).toBe(counted);
-    expect(counted).toBeLessThanOrEqual(2);
-    await expect(upvote(uid(2), "z", meme.id)).rejects.toMatchObject({ status: 409 });
-    for (const bad of ["nope", { $ne: null }, undefined]) {
-      await expect(upvote(uid(4), "q", bad)).rejects.toMatchObject({ status: 404 });
-    }
-    expect((await getState(uid(2))).memes[0].voted).toBe(true);
-  });
-});
-
-describe("daily official memes", () => {
-  const officials = async () => (await getState(null)).memes.filter((m) => m.official);
-
-  it("has safe lines, both sides every day, different on consecutive days", () => {
-    const all = LINES.flat();
-    expect(all.length).toBeGreaterThanOrEqual(30);
-    expect(new Set(all.map((l) => l[2])).size).toBe(all.length);
-    for (const day of LINES) {
-      expect(new Set(day.map((l) => l[0])).size).toBe(3);
-      expect(new Set(day.map((l) => l[1])).size).toBe(2);
-    }
-    for (const [, , caption] of all) {
-      expect(isAbusive(caption), caption).toBe(false);
-      expect(caption.length).toBeLessThanOrEqual(200);
-    }
-    expect(linesFor("2027-01-04")).not.toBe(linesFor("2027-01-05"));
-  });
-
-  it("posts 3 once, even on concurrent first reads, with pictures from the database", async () => {
-    const states = await Promise.all(Array.from({ length: 10 }, () => getState(null)));
-    const posted = await officials();
-    expect(posted).toHaveLength(3);
-    expect(new Set(posted.map((m) => m.side)).size).toBe(2);
-    expect(states.every((s) => s.memes.length === 3)).toBe(true);
-    expect((await getMemeImage(posted[0].id))!.data.length).toBeGreaterThan(10_000);
-    expect((await (await testDb()).db.collection("g_memes").countDocuments())).toBe(3);
-    expect((await dailyStats())[0].posters).toBe(0);
-  });
-
-  it("does not re-add deleted ones, and posts new ones the next day and after a week", async () => {
-    const first = await officials();
-    for (const m of first) await deleteMeme(null, m.id);
-    expect(await officials()).toHaveLength(0);
-    let before = first;
-    for (let day = 1; day <= 13; day++) {
-      t += DAY_MS;
-      const today = await officials();
-      expect(today, `day ${day}`).toHaveLength(3);
-      expect(today.map((m) => m.caption)).not.toEqual(before.map((m) => m.caption));
-      before = today;
-    }
-  });
-
-  it("leaves a day with hand-posted official memes alone, and a user may copy a line", async () => {
-    const [, , line] = linesFor("2027-01-04")[0];
-    const db = (await testDb()).db;
-    await seed("Royal Goat", "obey", { caption: "by hand" });
-    await db.collection("g_daily").deleteMany({});
-    await db.collection("g_memes").deleteMany({ caption: { $ne: "by hand" } });
-    expect((await officials()).map((m) => m.caption)).toEqual(["by hand"]);
-    await post(2, line);
-  });
-
-  it("never breaks the page when posting them fails", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const cwd = vi.spyOn(process, "cwd").mockReturnValue("/nowhere");
-    expect((await getState(null)).memes).toEqual([]);
-    cwd.mockRestore();
-    log.mockRestore();
-    expect(await officials()).toHaveLength(3);
+    expect(days[0]).toEqual({ day: day(), visitors: 2, voters: 3, returningVoters: 2, judges: 1, writers: 1, repliers: 1, shares: 2 });
+    expect(days[1]).toMatchObject({ visitors: 1, voters: 2, returningVoters: 0 });
   });
 });
 
 describe("routes", () => {
   const url = "http://memeostan.test/api";
-  const form = (text: string, extra: Record<string, string> = {}) => {
-    const body = new FormData();
-    body.set("caption", text);
-    return new Request(url, { method: "POST", body, headers: { host: "memeostan.test", ...extra } });
-  };
+  const from = { host: "memeostan.test", origin: "http://memeostan.test", "x-forwarded-for": "6.6.6.6, 1.2.3.4" };
+  const send = (route: (r: Request) => Promise<Response>, body: unknown, headers: Record<string, string> = {}) =>
+    route(new Request(url, {
+      method: "POST",
+      body: typeof body === "string" ? body : JSON.stringify(body),
+      headers: { "content-type": "application/json", ...headers },
+    }));
 
-  it("makes an httpOnly identity on the first vote", async () => {
-    const tap = (extra: Record<string, string>) =>
-      voteRoute(new Request(url, { method: "POST", body: '{"side":"rebel"}', headers: { host: "memeostan.test", "content-type": "application/json", ...extra } }));
-    const from = { origin: "http://memeostan.test", "x-forwarded-for": "6.6.6.6, 1.2.3.4" };
-    const res = await tap(from);
+  it("makes an httpOnly identity on the first vote, or the first judgment on a shared law", async () => {
+    const res = await send(voteRoute, { side: "rebel" }, from);
     expect(res.status).toBe(200);
     expect(res.headers.get("set-cookie")).toMatch(/^mm_uid=[a-f0-9]{32}; .*HttpOnly; SameSite=Lax/);
     expect((await res.json()).state).toMatchObject({ me: { vote: "rebel" }, split: { rebel: 100 } });
     const cookie = res.headers.get("set-cookie")!.split(";")[0];
-    const again = await tap({ ...from, cookie });
+    const again = await send(voteRoute, { side: "rebel" }, { ...from, cookie });
     expect([again.status, again.headers.get("set-cookie")]).toEqual([409, null]);
-    const meme = await (await postRoute(form("hello", { ...from, cookie }))).json();
-    expect(meme.meme).toMatchObject({ mine: true, side: "rebel" });
-    expect((await tap({ origin: "https://evil.test" })).status).toBe(403);
+    const first = await send(judgeRoute, { lawId: await rival(1), side: "obey" }, from);
+    expect(first.headers.get("set-cookie")).toMatch(/^mm_uid=/);
   });
 
-  it("refuses cross-site writes and oversized bodies", async () => {
+  it("refuses cross-site writes, oversized and malformed bodies", async () => {
     for (const h of [{ origin: "https://evil.test" }, { origin: "null" }, { "sec-fetch-site": "cross-site" }] as Record<string, string>[]) {
-      expect((await postRoute(form("x", h))).status).toBe(403);
+      expect((await send(voteRoute, { side: "obey" }, h)).status).toBe(403);
     }
-    expect((await postRoute(form("x".repeat(400_000)))).status).toBe(413);
-    const json = (body: string, type = "application/json") =>
-      upvoteRoute(new Request(url, { method: "POST", body, headers: { "content-type": type } }));
-    expect((await json("x".repeat(5000))).status).toBe(413);
-    expect((await json("{}", "text/plain")).status).toBe(415);
-    expect((await json("null")).status).toBe(400);
-    expect((await json('{"memeId":{"$ne":null}}')).status).toBe(404);
-    expect((await getState(null)).memes.filter((m) => !m.official)).toHaveLength(0);
+    expect((await send(voteRoute, "x".repeat(5000))).status).toBe(413);
+    expect((await send(voteRoute, "{}", { "content-type": "text/plain" })).status).toBe(415);
+    expect((await send(voteRoute, "null")).status).toBe(400);
+    expect((await send(judgeRoute, { lawId: { $ne: null }, side: "obey" })).status).toBe(404);
   });
 
   it("disables admin without a key and checks it with one", async () => {
-    const call = (key: string) =>
-      adminRoute(new Request(url, { method: "POST", body: '{"op":"crown"}', headers: { "content-type": "application/json", "x-admin-key": key } }));
+    const call = (body: object, key: string) => send(adminRoute, body, { "x-admin-key": key });
     delete process.env.ADMIN_KEY;
-    expect((await call("")).status).toBe(404);
+    expect((await call({ op: "crown" }, "")).status).toBe(404);
     process.env.ADMIN_KEY = "sesame";
-    expect((await call("wrong")).status).toBe(403);
-    const res = await call("sesame");
-    expect((await res.json()).state.me.isRuler).toBe(true);
+    expect((await call({ op: "crown" }, "wrong")).status).toBe(403);
+    expect((await (await call({ op: "crown" }, "sesame")).json()).state.me.isRuler).toBe(true);
+    const id = await rival(1);
+    await report(uid(2), "a", "law", id);
+    expect((await (await call({ op: "reported" }, "sesame")).json()).items).toMatchObject([{ id, status: "visible" }]);
+    expect((await (await call({ op: "delete", kind: "law", id }, "sesame")).json()).items).toEqual([]);
+    expect((await call({ op: "restore", kind: "law", id }, "sesame")).status).toBe(404);
+    expect((await call({ op: "stats" }, "sesame")).status).toBe(200);
     delete process.env.ADMIN_KEY;
   });
 });

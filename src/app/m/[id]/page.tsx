@@ -1,25 +1,20 @@
-// /m/[id] — what a shared link opens: the meme, its side, and the way in.
+// /m/[id]: a meme from before the stack. Nobody posts these any more, but links keep working.
 
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { lawLabel } from "@/components/game/client";
-import ShareButton from "@/components/game/ShareButton";
-import { getMeme, getState } from "@/lib/game/store";
-import { SITE_URL, clamp } from "../share";
-import styles from "./share.module.css";
-import Upvote from "./Upvote";
+import { getMeme } from "@/lib/game/memes";
+import { getState } from "@/lib/game/store";
+import Invite from "../../Invite";
+import { SITE_URL, clamp } from "../../share";
+import styles from "../../share.module.css";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ id: string }> };
 
-const loadMeme = cache(async (id: string) => {
-  const uid = (await cookies()).get("mm_uid")?.value;
-  return getMeme(id, uid && /^[a-f0-9]{32}$/.test(uid) ? uid : null);
-});
+const loadMeme = cache(getMeme);
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
@@ -45,8 +40,7 @@ export default async function SharePage({ params }: Props) {
   const meme = await loadMeme(id);
   if (!meme) notFound();
 
-  const { law, now } = await getState(null);
-  const { label, old } = lawLabel(meme, law.text, now);
+  const { law } = await getState(null);
 
   return (
     <>
@@ -54,11 +48,11 @@ export default async function SharePage({ params }: Props) {
         <a className={`brand ${styles.home}`} href="/">
           Memeostan
         </a>
-        <p className="who">One law a day. Obey or rebel?</p>
+        <p className="tagline">One law a day. Obey or rebel?</p>
       </header>
 
-      <main className={`page column ${styles.page}`}>
-        <article className={old ? "card old" : "card"}>
+      <main className="page column">
+        <article className="card">
           <p className="small">
             <strong>{meme.author}</strong>
             {meme.official && <span className="official">official</span>}
@@ -68,22 +62,13 @@ export default async function SharePage({ params }: Props) {
             // eslint-disable-next-line @next/next/no-img-element
             <img className="picture" src={meme.imageUrl} alt={meme.caption} />
           )}
-          <p className="small">{label}: {meme.law}</p>
+          <p className="small">The law then: {meme.law}</p>
           <div className="row">
             <span className={`tag ${meme.side} ${styles.side}`}>{meme.side}</span>
           </div>
-          <Upvote meme={meme} />
-          <ShareButton what={meme} className="btn plain" />
         </article>
 
-        <section className="card purple">
-          <p>A random person rules the internet and makes one law a day. If rebels win the vote, the ruler is out, and the next one could be you.</p>
-          <h2>Today: {law.text}</h2>
-          <a className={`btn yellow ${styles.button}`} href="/">
-            Obey or rebel?
-          </a>
-          <p className="small">One tap. No sign-up.</p>
-        </section>
+        <Invite law={law.text} />
       </main>
     </>
   );

@@ -1,4 +1,4 @@
-// Caption cleaning and the folding used to compare words.
+// Text cleaning and the folding used to compare words.
 
 // Cyrillic/Greek letters that look like Latin ones. Applied only to words that
 // already mix in Latin letters, so real Russian or Greek text is left alone.
@@ -27,8 +27,8 @@ export function fold(s: string): string {
 /** Pieces for whole-word matching: "potato's" contains "potato". */
 export const tokens = (s: string): string[] => fold(s).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 
-/** The caption as stored: no control or direction characters, single spaces. */
-export function cleanCaption(s: string): string {
+/** The text as stored: no control or direction characters, single spaces. */
+export function cleanText(s: string): string {
   return s
     .replace(/\s+/g, " ")
     .replace(/[\p{Cc}\p{Cs}\p{Bidi_Control}]/gu, "")
@@ -38,7 +38,7 @@ export function cleanCaption(s: string): string {
 
 export const isBlank = (s: string) => !s.replace(/[\s\p{Default_Ignorable_Code_Point}\p{M}]/gu, "");
 
-/** Two captions with the same key are duplicates. */
-export function captionKey(s: string): string {
+/** Two texts with the same key are duplicates. */
+export function textKey(s: string): string {
   return tokens(s).join(" ") || fold(s).replace(/\s+/g, "");
 }

@@ -2,9 +2,10 @@
 // read of that day from the votes of the day before. Its _id is the day, so when
 // many requests settle a day at once, one draw is stored and everyone reads that one.
 
-import { gameDb, isDuplicate, type BallotDoc, type ThroneDoc } from "./db";
+import { gameDb, isDuplicate, type BallotDoc, type RivalDoc, type ThroneDoc } from "./db";
 import { palaceLaw } from "./laws";
 import { ensurePlayer } from "./players";
+import { liking } from "./score";
 import { DAY_MS, dayAfter, dayOf, now, startOf } from "./time";
 
 /** Below this many votes in a day, the ruler stays whatever the split. */
@@ -20,17 +21,6 @@ export async function count(day: string): Promise<{ obey: number; rebel: number 
     ballots.countDocuments({ day, side: "rebel" }),
   ]);
   return { obey, rebel };
-}
-
-/** Whole percentages that never hide who is ahead, or that a side got any votes. */
-export function percent({ obey, rebel }: { obey: number; rebel: number }): { obey: number; rebel: number } {
-  if (!obey && !rebel) return { obey: 0, rebel: 0 };
-  let r = Math.round((100 * rebel) / (obey + rebel));
-  if (rebel > obey) r = Math.max(r, 51);
-  if (rebel < obey) r = Math.min(r, 49);
-  if (rebel) r = Math.max(r, 1);
-  if (obey) r = Math.min(r, 99);
-  return { obey: 100 - r, rebel: r };
 }
 
 /** Today's law is the ruler's own, so the vote can remove them. */
@@ -66,32 +56,58 @@ async function close(d: ThroneDoc, current: string): Promise<ThroneDoc> {
   else if (!atStake(d)) end = "safe";
   else end = rebel > obey ? "few" : "held";
 
-  let ruler: Pick<ThroneDoc, "rulerUid" | "rulerName" | "since"> = d;
-  if (end === "revolt" || end === "asleep" || end === "drawn") {
-    const [winner] = await ballots
-      .aggregate<BallotDoc>([
-        // Every voter has the same chance, whichever side they took.
-        { $match: { day: d._id, uid: { $ne: d.rulerUid } } },
-        { $sample: { size: 1 } },
-      ])
-      .toArray();
-    const since = startOf(day);
-    if (winner) ruler = { rulerUid: winner.uid, rulerName: (await ensurePlayer(winner.uid)).name, since };
-    else if (d.rulerUid) ruler = { rulerUid: null, rulerName: "", since };
-    // Still empty and nobody voted: nothing can have happened until today.
-    else return { _id: current, rulerUid: null, rulerName: "", since: startOf(current), ...palace(current) };
+  const last = { obey, rebel, end, rulerUid: d.rulerUid, ruler: d.rulerName };
+  if (end !== "revolt" && end !== "asleep" && end !== "drawn") {
+    return {
+      _id: day,
+      rulerUid: d.rulerUid,
+      rulerName: d.rulerName,
+      since: d.since,
+      ...(written?.text ? { law: written.text, lawBy: d.rulerName, lawUid: d.rulerUid } : palace(day)),
+      last: { ...last, nextUid: d.rulerUid, next: d.rulerName },
+    };
   }
 
-  const stays = !!d.rulerUid && ruler.rulerUid === d.rulerUid;
+  // The throne is free. The best rival law becomes the law and its writer the ruler;
+  // without one a random voter rules, whichever side they took, under a palace law.
+  // A fallen ruler's law for tomorrow falls with them.
+  const since = startOf(day);
+  const won = await bestRival(d._id, d.rulerUid);
+  let nextUid = won?.uid ?? null;
+  if (!won) {
+    const [drawn] = await ballots
+      .aggregate<BallotDoc>([{ $match: { day: d._id, uid: { $ne: d.rulerUid } } }, { $sample: { size: 1 } }])
+      .toArray();
+    nextUid = drawn?.uid ?? null;
+  }
+  // Still empty and nobody came: nothing can have happened until today.
+  if (!nextUid && !d.rulerUid) return { _id: current, rulerUid: null, rulerName: "", since: startOf(current), ...palace(current) };
+
+  const next = nextUid ? (await ensurePlayer(nextUid)).name : "";
   return {
     _id: day,
-    rulerUid: ruler.rulerUid,
-    rulerName: ruler.rulerName,
-    since: ruler.since,
-    // A fallen ruler's law falls with them.
-    ...(stays && written?.text ? { law: written.text, lawBy: d.rulerName, lawUid: d.rulerUid } : palace(day)),
-    last: { obey, rebel, end, rulerUid: d.rulerUid, ruler: d.rulerName, nextUid: ruler.rulerUid, next: ruler.rulerName },
+    rulerUid: nextUid,
+    rulerName: next,
+    since,
+    ...(won ? { law: won.text, lawBy: next, lawUid: won.uid, lawId: won._id } : palace(day)),
+    last: { ...last, nextUid, next, byLaw: !!won },
   };
+}
+
+const MIN_JUDGMENTS = 3;
+
+/** The day's best liked citizen law that people can still see, not by `except`. */
+async function bestRival(day: string, except: string | null): Promise<RivalDoc | null> {
+  const { rivals } = await gameDb();
+  const laws = await rivals
+    .find({ day, hidden: { $ne: true }, uid: { $ne: except ?? "" }, judged: { $gte: MIN_JUDGMENTS }, obey: { $gte: 1 } })
+    .sort({ at: 1, _id: 1 })
+    .toArray();
+  // Only a better law replaces an earlier one, so ties go to the earliest.
+  return laws.reduce<RivalDoc | null>(
+    (best, law) => (best && liking(best.obey, best.judged) >= liking(law.obey, law.judged) ? best : law),
+    null,
+  );
 }
 
 const palace = (day: string) => ({ law: palaceLaw(day), lawBy: null, lawUid: null });

@@ -1,29 +1,31 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { GameState } from "@/lib/game/types";
-import { postJson } from "./client";
+import { post } from "./client";
+import { Crown } from "./Face";
 import { useLocalTime } from "./useLocalTime";
 
 /** The first thing a ruler sees. On the day they win it fills the screen. */
 export default function CrownCard({ state, onState }: { state: GameState; onState: (s: GameState) => void }) {
   const { nextLaw, yesterday } = state;
-  const { day, mustWrite } = state.ruler!;
+  const { day, atStake, mustWrite } = state.ruler!;
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const deadline = useLocalTime(state.nextLawAt);
-  const card = useRef<HTMLElement>(null);
 
   // Also when the crown arrives while the page is open and scrolled down.
-  useEffect(() => card.current?.scrollIntoView({ block: "nearest" }), []);
+  useEffect(() => {
+    window.scrollTo({ top: 0 }); // in braces: it returns a promise in new browsers, which React would take for a cleanup
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError("");
     try {
-      onState((await postJson("/api/game/law", { text })).state);
+      onState((await post("/api/game/law", { text })).state);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -32,11 +34,15 @@ export default function CrownCard({ state, onState }: { state: GameState; onStat
   }
 
   return (
-    <section ref={card} className={`card purple crown ${day === 1 && !nextLaw ? "new" : ""}`} aria-labelledby="crown-title">
-      <svg viewBox="0 0 64 48" aria-hidden="true"><path d="M6 38 4 10l14 12L32 4l14 18 14-12-2 28zM6 41h52v6H6z" /></svg>
+    <section className={`card purple crown ${day === 1 && !nextLaw ? "new" : ""}`} aria-labelledby="crown-title">
+      <Crown />
       <h2 id="crown-title">You are the ruler</h2>
       <p className="crown-sub">
-        {day === 1 ? "You were picked, and nobody can vote you out today." : `Day ${day} of your rule.`}
+        {day > 1
+          ? `Day ${day} of your rule.`
+          : atStake
+            ? "Your law won. All of Memeostan votes on it today."
+            : "You were picked, and nobody can vote you out today."}
       </p>
       {yesterday && <p>Yesterday: {yesterday}</p>}
       {nextLaw ? (

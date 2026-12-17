@@ -3,8 +3,9 @@
 
 import { ImageResponse } from "next/og";
 import { notFound } from "next/navigation";
-import { getMeme, getMemeImage } from "@/lib/game/store";
-import { OBEY, REBEL, INK, PAPER, SITE_HOST, clamp } from "../share";
+import { getMeme, getMemeImage } from "@/lib/game/memes";
+import { OBEY, REBEL, INK, PAPER, SITE_HOST, clamp } from "../../share";
+import { shapeHindi } from "../../LawImage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,11 +39,6 @@ async function picture(id: string): Promise<string | null> {
     return null;
   }
 }
-
-// satori draws code points in order, so the Devanagari "i" sign (written after
-// its consonant, drawn before it) has to be moved in front by hand.
-const shapeHindi = (s: string) =>
-  s.replace(/((?:[\u0915-\u0939\u0958-\u095f]\u093c?\u094d)*[\u0915-\u0939\u0958-\u095f]\u093c?)\u093f/g, "\u093f$1");
 
 export default async function Image({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

@@ -1,6 +1,6 @@
 // Laws: what the ruler may write, and what the palace says when nobody does.
 
-import { cleanCaption, isBlank } from "./text";
+import { cleanText, isBlank } from "./text";
 import { DAY_MS, startOf } from "./time";
 
 /** Small things people really argue about. No politics, faith, sex, caste, nation or real people. */
@@ -58,10 +58,10 @@ export const PREPARED: string[] = [
 /** The palace's pick: the same for everyone on a given UTC day. */
 export const palaceLaw = (day: string): string => PREPARED[(startOf(day) / DAY_MS) % PREPARED.length];
 
-/** A ruler's law as it will be stored: one line of 3 to 120 characters, or null. */
+/** A law as it will be stored: one line of 3 to 120 characters, or null. */
 export function parseLaw(input: unknown): string | null {
   if (typeof input !== "string" || /[\n\r\u2028\u2029]/.test(input.trim())) return null;
-  const text = cleanCaption(input);
+  const text = cleanText(input);
   const length = [...text].length;
   return length >= 3 && length <= 120 && !isBlank(text) ? text : null;
 }
