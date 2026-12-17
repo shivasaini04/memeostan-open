@@ -2,10 +2,10 @@
 // read of that day from the votes of the day before. Its _id is the day, so when
 // many requests settle a day at once, one draw is stored and everyone reads that one.
 
-import { gameDb, isDuplicate, type BallotDoc, type RivalDoc, type ThroneDoc } from "./db";
+import { gameDb, isDuplicate, type BallotDoc, type ThroneDoc } from "./db";
 import { palaceLaw } from "./laws";
 import { ensurePlayer } from "./players";
-import { liking } from "./score";
+import { leader, ranking } from "./standings";
 import { DAY_MS, dayAfter, dayOf, now, startOf } from "./time";
 
 /** Below this many votes in a day, the ruler stays whatever the split. */
@@ -68,13 +68,14 @@ async function close(d: ThroneDoc, current: string): Promise<ThroneDoc> {
     };
   }
 
-  // The throne is free. The best rival law becomes the law and its writer the ruler;
-  // without one a random voter rules, whichever side they took, under a palace law.
-  // A fallen ruler's law for tomorrow falls with them.
+  // The throne is free. After a revolt it goes to the rebel who won the most arguments,
+  // otherwise to the voter who did; without one a random voter rules. They start under a
+  // palace law, so nobody can vote them out on the first day. A fallen ruler's law for
+  // tomorrow falls with them.
   const since = startOf(day);
-  const [won] = await inLine(d._id, d.rulerUid);
-  let nextUid = won?.uid ?? null;
-  if (!won) {
+  const best = await leader(d, end !== "revolt", await ranking(d._id));
+  let nextUid = best?.uid ?? null;
+  if (!best) {
     const [drawn] = await ballots
       .aggregate<BallotDoc>([{ $match: { day: d._id, uid: { $ne: d.rulerUid } } }, { $sample: { size: 1 } }])
       .toArray();
@@ -89,22 +90,9 @@ async function close(d: ThroneDoc, current: string): Promise<ThroneDoc> {
     rulerUid: nextUid,
     rulerName: next,
     since,
-    ...(won ? { law: won.text, lawBy: next, lawUid: won.uid, lawId: won._id } : palace(day)),
-    last: { ...last, nextUid, next, byLaw: !!won },
+    ...palace(day),
+    last: { ...last, nextUid, next, ...(best ? { wins: best.wins } : {}) },
   };
-}
-
-const MIN_JUDGMENTS = 3;
-
-/** The day's laws in line for the throne, best liked first. Only those people can still see, none by `except`. */
-export async function inLine(day: string, except: string | null): Promise<RivalDoc[]> {
-  const { rivals } = await gameDb();
-  const laws = await rivals
-    .find({ day, hidden: { $ne: true }, uid: { $ne: except ?? "" }, judged: { $gte: MIN_JUDGMENTS }, obey: { $gte: 1 } })
-    .sort({ at: 1, _id: 1 })
-    .toArray();
-  // Sorting keeps the order of equals, so ties go to the earliest.
-  return laws.sort((a, b) => liking(b.obey, b.judged) - liking(a.obey, a.judged));
 }
 
 const palace = (day: string) => ({ law: palaceLaw(day), lawBy: null, lawUid: null });

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { post } from "./client";
 
-type Props = { kind: "law" | "reply" | "today"; id: string; onReported?: () => void };
+type Props = { kind: "fight" | "today"; id: string; onReported?: () => void };
 
 /** Two taps, so a slip of the thumb reports nothing. */
 export default function ReportButton({ kind, id, onReported }: Props) {

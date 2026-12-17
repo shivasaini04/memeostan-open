@@ -35,7 +35,7 @@ export default function CitizenSheet({ me, onState, onClose }: Props) {
     <Sheet title="You, in Memeostan" onClose={onClose}>
       <div className="byline">
         <Face face={me.face} size={72} />
-        <p className="citizen-name" role="status">{me.name}</p>
+        <p role="status"><span className="citizen-name">{me.name}</span><br />{me.title}</p>
         <button className="btn plain" disabled={busy} onClick={() => void change({ newName: true })}>New name</button>
       </div>
       <p className="small">Nobody here knows who you are in real life.</p>
@@ -48,7 +48,7 @@ export default function CitizenSheet({ me, onState, onClose }: Props) {
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       <dl className="record">
-        {([["Days here", record?.days], ["Laws written", record?.laws], ["Times you ruled", record?.reigns]] as const).map(([label, n]) => (
+        {([["Days here", record?.days], ["Arguments won", record?.wins], ["Times you ruled", record?.reigns]] as const).map(([label, n]) => (
           <div key={label}><dd>{n ?? "–"}</dd><dt>{label}</dt></div>
         ))}
       </dl>

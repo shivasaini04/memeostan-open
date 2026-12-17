@@ -1,10 +1,12 @@
-// Writes around the day's law. The stack is in rivals.ts, replies.ts and reports.ts.
+// Writes around the day's law. Arguments are in fights.ts, judging.ts and reports.ts.
 
 import { cast } from "./cast";
 import { gameDb, isDuplicate } from "./db";
 import { GameError } from "./errors";
 import { ensurePlayer } from "./players";
-import { checkLaw, checkSide, findLaw } from "./rivals";
+import { checkSide } from "./fights";
+import { getFight } from "./judging";
+import { checkLaw } from "./laws";
 import { record } from "./stats";
 import { getState } from "./store";
 import { enthrone, today } from "./throne";
@@ -47,10 +49,10 @@ export async function writeLaw(uid: string, input: unknown) {
   return { state: await getState(uid) };
 }
 
-/** A share of a law from the stack, or of today's law when none is named. */
-export async function recordShare(ip: string, lawId: unknown) {
-  if (lawId !== undefined && !(await findLaw(lawId))) throw new GameError(404, "That law is gone.");
-  await record("share", `${ip}:${lawId ?? "law"}`);
+/** A share of an argument, or of today's law when none is named. */
+export async function recordShare(ip: string, id: unknown) {
+  if (id !== undefined && !(await getFight(id, null))) throw new GameError(404, "That argument is gone.");
+  await record("share", `${ip}:${id ?? "law"}`);
   return { ok: true };
 }
 
@@ -59,7 +61,7 @@ export async function crown(uid: string) {
   return { state: await getState(uid) };
 }
 
-/** Admin: takes down a meme from before the stack. */
+/** Admin: takes down a meme from before daily votes. */
 export async function deleteMeme(memeId: unknown) {
   const { memes, images, upvotes } = await gameDb();
   if (typeof memeId !== "string" || !/^[a-f0-9]{24}$/.test(memeId)) throw new GameError(404, "No such meme.");

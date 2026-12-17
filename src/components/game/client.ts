@@ -1,4 +1,4 @@
-import type { GameState } from "@/lib/game/types";
+import type { FightView, GameState } from "@/lib/game/types";
 
 export class ApiError extends Error {
   /** status 0: the request never got through, so trying again may help. */
@@ -30,23 +30,23 @@ export const post = <T = { state: GameState }>(url: string, data: unknown) =>
     keepalive: true, // a tap still counts if the page closes right after it
   });
 
-/** What a share says and opens. Never the split: that is for people who voted. */
-export const shareLaw = (law: { id: string; text: string; mine: boolean }) => ({
-  text: `${law.mine ? "My law for Memeostan" : "A law for Memeostan"}: “${law.text}” Obey or rebel?`,
-  path: `/l/${law.id}`,
-  lawId: law.id,
+/** What a share says and opens. Never who is ahead: that is for people who voted or judged. */
+export const shareFight = ({ id, law, a, b }: FightView) => ({
+  text: `${a.name} and ${b?.name} argue in Memeostan: “${law}” Who won?`,
+  path: `/a/${id}`,
+  id,
 });
 export const shareToday = ({ law, me }: GameState) => ({
   text: `${law.mine && me?.isRuler ? "I rule Memeostan today. My law" : "Today’s law in Memeostan"}: “${law.text}” Obey or rebel?`,
   // The date keeps chat apps from showing an earlier day's saved preview.
   path: `/?d=${law.day}`,
-  lawId: undefined as string | undefined,
+  id: undefined as string | undefined,
 });
 
 /** The phone's share sheet if there is one, else the link goes to the clipboard. */
-export async function share({ text, path, lawId }: ReturnType<typeof shareToday>): Promise<{ copied: boolean; url: string } | null> {
+export async function share({ text, path, id }: ReturnType<typeof shareToday>): Promise<{ copied: boolean; url: string } | null> {
   // Not awaited: the share sheet must open straight from the tap.
-  void post("/api/game/share", { lawId }).catch(() => {});
+  void post("/api/game/share", { id }).catch(() => {});
   const url = window.location.origin + path;
   if (navigator.share) {
     try {
@@ -62,4 +62,9 @@ export async function share({ text, path, lawId }: ReturnType<typeof shareToday>
   } catch {
     return { copied: false, url };
   }
+}
+
+/** A short tap in the hand, on phones that can. */
+export function buzz(pattern: number | number[]) {
+  if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) navigator.vibrate?.(pattern);
 }

@@ -1,12 +1,12 @@
-// Palace laws for the stack: something to judge before citizens have written much.
-// They are always labelled "Palace" and can never take the throne. Each keeps one
-// record for good, so the percentages shown on it are the real total.
+// What people argue about: today's law, and five side topics a day from the palace.
 
 import { createHash } from "node:crypto";
+import type { ThroneDoc } from "./db";
+import { GameError } from "./errors";
 import { DAY_MS, startOf } from "./time";
 
 /** Small things people split over. Light: no politics, religion, sex, groups or real people. */
-export const FILLER: string[] = [
+export const TOPICS: string[] = [
   "Pineapple on pizza is banned.",
   "You may read a message and answer it the next day.",
   "Splitting the bill means equal shares, whatever you ordered.",
@@ -88,13 +88,22 @@ export const FILLER: string[] = [
   "Sleeping until noon on Sunday is a waste of a day.",
 ];
 
-const PER_DAY = 15;
+const PER_DAY = 5;
 
-export const fillerId = (text: string) => createHash("sha256").update(`palace:${text}`).digest("hex").slice(0, 24);
+export const topicId = (text: string) => createHash("sha256").update(`topic:${text}`).digest("hex").slice(0, 12);
 
-/** The day's 15, then the next 15 tomorrow, and round again. */
-export function fillerFor(day: string): string[] {
-  const turns = Math.ceil(FILLER.length / PER_DAY);
+/** The day's five, then the next five tomorrow, and round again. */
+export function topicsFor(day: string): { id: string; law: string }[] {
+  const turns = Math.ceil(TOPICS.length / PER_DAY);
   const start = ((startOf(day) / DAY_MS) % turns) * PER_DAY;
-  return FILLER.slice(start, start + PER_DAY);
+  return TOPICS.slice(start, start + PER_DAY).map((law) => ({ id: topicId(law), law }));
+}
+
+/** The day's own law goes by this name. */
+export const MAIN = "law";
+
+export function findTopic(d: ThroneDoc, id: unknown): { id: string; law: string } {
+  const topic = id === MAIN ? { id: MAIN, law: d.law } : topicsFor(d._id).find((x) => x.id === id);
+  if (!topic) throw new GameError(404, "Nobody argues about that today.");
+  return topic;
 }

@@ -6,24 +6,25 @@ import { POST as judgeRoute } from "../../app/api/game/judge/route";
 import { GET as gameRoute } from "../../app/api/game/route";
 import { POST as voteRoute } from "../../app/api/game/vote/route";
 import { GET as imageRoute } from "../../app/api/meme/[id]/image/route";
-import { shareLaw, shareToday } from "../../components/game/client";
+import { shareFight, shareToday } from "../../components/game/client";
 import { connectToDatabase } from "../mongodb";
 import { crown, deleteMeme, recordShare, vote, writeLaw } from "./actions";
 import { FACES } from "./faces";
 import { news } from "./feed";
-import { FILLER, fillerFor, fillerId } from "./filler";
+import { end, live, match, say, topics } from "./fights";
+import { freshFights, getFight, judge, nextFights, react } from "./judging";
 import { palaceLaw, parseLaw, PREPARED } from "./laws";
 import { getMeme } from "./memes";
 import { changeMe, recordOf } from "./players";
-import { getReplies, reply } from "./replies";
 import { listReported, remove, report, restore } from "./reports";
-import { getLaw, judge, nextLaws, react, writeRival } from "./rivals";
-import { liking, percent, verdict } from "./score";
+import { percent, ruling } from "./score";
+import { forgetRace, nextTitle, persons, ranking } from "./standings";
 import { dailyStats } from "./stats";
 import { getState } from "./store";
 import { DAY_MS, dayOf, setClock } from "./time";
-import type { Side } from "./types";
-import { hasSlur, isAbusive } from "./words";
+import { TOPICS, topicsFor } from "./topics";
+import type { FightView, Seat, Side } from "./types";
+import { hasContact, hasSlur, isAbusive } from "./words";
 
 process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/memeostan_test";
 
@@ -42,7 +43,8 @@ beforeEach(async () => {
   for (const c of await db.collections()) await c.deleteMany({});
   t = MONDAY + 3_600_000;
   setClock(() => t);
-  delete process.env.MEMEOSTAN_MIN_VOTES;
+  forgetRace();
+  for (const name of ["MIN_VOTES", "SILENCE_MINUTES", "HOLD_SECONDS"]) delete process.env[`MEMEOSTAN_${name}`];
 });
 afterAll(async () => {
   setClock();
@@ -58,20 +60,35 @@ const ruler = async () => (await getState(null)).ruler;
 const isRuler = async (who: number) => !!(await getState(uid(who))).me?.isRuler;
 const day = () => dayOf(t);
 
-/** A citizen votes and writes a rival law; returns its id. */
-async function rival(who: number, text = `Law number ${who}.`, side: Side = "obey") {
-  await cast(who, side).catch(() => {});
-  await writeRival(uid(who), `wip${who}`, text);
-  return (await getState(uid(who))).myLaw!.id;
+const flip = (side: Side): Side => (side === "obey" ? "rebel" : "obey");
+/** Their next line in this argument. */
+const line = (who: number, id: string, text = `Line of ${who}.`) => say(uid(who), `say${who}`, { id }, text);
+/** An opening line, on today's law for those who voted, else on the topic given. */
+const opening = (who: number, side: Side, topic = "law", text = `Opening of ${who}.`) =>
+  say(uid(who), `say${who}`, { topic, side }, text);
+/** Two citizens with one line each: `a` opened for this side, `b` answered. */
+async function open(a: number, b: number, side: Side = "rebel", topic = "law") {
+  await cast(a, side).catch(() => {});
+  await cast(b, flip(side)).catch(() => {});
+  const { id } = await opening(a, side, topic);
+  return line(b, id);
+}
+/** The same, with all three lines each. */
+async function finished(a: number, b: number, side: Side = "rebel", topic = "law") {
+  const { id } = await open(a, b, side, topic);
+  for (const who of [a, b, a]) await line(who, id);
+  return (await line(b, id)).id;
 }
 let stranger = 1000;
-/** Fresh strangers judge a law: so many obey, so many rebel. */
-async function judged(id: string, obey: number, rebel: number) {
-  for (let i = 0; i < obey + rebel; i++) {
+/** Fresh strangers judge an argument: so many for a, so many for b. */
+async function judged(id: string, forA: number, forB: number) {
+  for (let i = 0; i < forA + forB; i++) {
     const n = ++stranger;
-    await judge(uid(n), `jip${n}`, id, i < obey ? "obey" : "rebel");
+    await judge(uid(n), `jip${n}`, id, i < forA ? "a" : "b");
   }
 }
+const me = async (who: number) => (await getState(uid(who))).me!;
+const fightOf = async (who: number, id: string) => (await getState(uid(who))).fights.find((f) => f.id === id)!;
 const clear = async () => {
   const { db } = await testDb();
   for (const c of await db.collections()) await c.deleteMany({});
@@ -178,11 +195,10 @@ describe("voting", () => {
     expect(percent({ obey: 5, rebel: 5 })).toEqual({ obey: 50, rebel: 50 });
     expect(percent({ obey: 0, rebel: 3 })).toEqual({ obey: 0, rebel: 100 });
   });
-
 });
 
 describe("day end", () => {
-  it("topples the ruler when rebels win; without a rival law it draws from all voters, both sides", async () => {
+  it("topples the ruler when rebels win; without an argument won it draws from all voters, both sides", async () => {
     const winners = new Set<Side>();
     for (let round = 0; round < 25 && winners.size < 2; round++) {
       await clear();
@@ -199,7 +215,7 @@ describe("day end", () => {
       winners.add(who <= 4 ? "rebel" : "obey");
       const heir = await nameOf(who);
       expect((await getState(uid(1))).yesterday).toBe(`60% rebelled. You have fallen. ${heir} rules now.`);
-      expect((await getState(uid(who))).yesterday).toBe(`60% rebelled. ${king} has fallen. You rule now.`);
+      expect((await getState(uid(who))).yesterday).toBe(`60% rebelled. ${king} has fallen. You were drawn from the voters, so you rule now.`);
       expect(state.yesterday).toBeNull();
       expect(state.history[0]).toBe(`Rebels threw out ${king} with 60%. ${heir} was drawn from the voters.`);
     }
@@ -254,7 +270,7 @@ describe("day end", () => {
     await cast(2, "obey");
     t += DAY_MS;
     expect(await ruler()).toMatchObject({ day: 1, atStake: false, mustWrite: true });
-    expect((await getState(uid(2))).yesterday).toBe("0% rebelled. You rule now.");
+    expect((await getState(uid(2))).yesterday).toBe("0% rebelled. You were drawn from the voters, so you rule now.");
     t += DAY_MS; // nobody voted either
     expect(await ruler()).toBeNull();
     expect((await getState(null)).history[0]).toContain("fell asleep and wrote no law. Nobody had voted");
@@ -413,453 +429,625 @@ describe("abuse", () => {
     for (const w of ["fuck", "fuuuuck", "chutiya", "bhenchod", "randi"]) expect(isAbusive(w), w).toBe(true);
   });
 
-  it("refuses them in laws of any kind and slurs in replies", async () => {
-    const id = await rival(2);
-    await expect(reply(uid(3), "a", id, "such a f4ggot")).rejects.toMatchObject({ status: 400 });
+  it("finds ways to reach someone, not ordinary talk", () => {
+    for (const x of ["see https://a.b", "www.x", "go to evil.com", "evil . com evil.com/x", "me@home.in", "@sneaky_goat", "＠sneaky", "call 98765 43210", "+91-98765-43210", "९८७६५४३२१०", "insta: goat", "goat dot com"]) {
+      expect(hasContact(x), x).toBe(true);
+    }
+    for (const x of ["I obey.In silence", "3.5 hours, 24 replies", "me@3am", "10.30 to 11.30", "Sure...no", "50% of 2000 people", "my snap decision", "e.g. naps", "2027-01"]) {
+      expect(hasContact(x), x).toBe(false);
+    }
+  });
+
+  it("refuses all of it in laws, and slurs and contacts in lines", async () => {
     await cast(4, "obey");
+    for (const text of ["such a f4ggot", "write me@home.in", "@goat knows"]) {
+      await expect(opening(4, "obey", "law", text)).rejects.toMatchObject({ status: 400 });
+    }
+    await opening(4, "obey", "law", "Damn right, holy shit.");
     await crown(uid(1));
-    for (const text of ["Everyone is a chutiya.", "Say n i g g e r today.", "Fuck the goat."]) {
+    for (const text of ["Everyone is a chutiya.", "Say n i g g e r today.", "Fuck the goat.", "Follow @goat."]) {
       await expect(writeLaw(uid(1), text)).rejects.toMatchObject({ status: 400 });
-      await expect(writeRival(uid(4), "a", text)).rejects.toMatchObject({ status: 400 });
     }
     await writeLaw(uid(1), "Bring a pakki excuse.");
   });
 });
 
-describe("rival laws", () => {
-  it("are one a day, after voting, never from the ruler, never twice the same", async () => {
-    await expect(writeRival(uid(1), "a", "Naps for all.")).rejects.toMatchObject({ status: 403 });
+describe("matching", () => {
+  it("needs a vote first, and your side on the law is your vote", async () => {
+    await expect(match(uid(1), "law", "obey")).rejects.toMatchObject({ status: 403 });
+    await expect(opening(1, "obey")).rejects.toMatchObject({ status: 403 });
     await cast(1, "obey");
-    const both = await Promise.allSettled(["Naps for all.", "Two naps for all."].map((x) => writeRival(uid(1), "a", x)));
-    expect(both.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-    for (const bad of ["ab", "x".repeat(121), { $ne: "" }]) await expect(writeRival(uid(1), "a", bad)).rejects.toMatchObject({ status: 400 });
-    const { text } = (await getState(uid(1))).myLaw!;
+    expect(await match(uid(1), "law", "rebel")).toBeNull();
+    expect(await opening(1, "rebel")).toMatchObject({ aSide: "obey", status: "waiting", mine: "a", b: null, law: palaceLaw(day()) });
     await cast(2, "obey");
-    await expect(writeRival(uid(2), "b", text.toUpperCase())).rejects.toMatchObject({ status: 409 });
-    await crown(uid(3));
-    await cast(3, "obey");
-    await expect(writeRival(uid(3), "c", "Mine too.")).rejects.toMatchObject({ status: 403 });
-    t += DAY_MS;
-    expect((await getState(uid(1))).myLaw).toBeNull();
-    await rival(1, "A new day, a new law.");
+    expect(await match(uid(2), "law", "obey")).toBeNull(); // same side
+    await cast(3, "rebel");
+    const found = (await match(uid(3), "law", "rebel"))!;
+    expect(found).toMatchObject({ aSide: "obey", mine: null, lines: [{ by: "a", text: "Opening of 1." }], a: { name: await nameOf(1), title: "Citizen" } });
+    expect(JSON.stringify(found)).not.toContain(uid(1));
+    for (const bad of ["nope", undefined, { $ne: "" }]) await expect(match(uid(3), bad, "obey")).rejects.toMatchObject({ status: 404 });
+    await expect(match(uid(3), topicsFor(day())[0].id, "maybe")).rejects.toMatchObject({ status: 400 });
   });
 
-  it("are judged once per citizen, never by their writer, with real counts", async () => {
-    const id = await rival(1);
-    await expect(judge(uid(1), "a", id, "obey")).rejects.toMatchObject({ status: 403 });
-    const twice = await Promise.allSettled([judge(uid(2), "a", id, "obey"), judge(uid(2), "b", id, "rebel")]);
+  it("keeps a line for whoever was shown it, for a while, longer if they type", async () => {
+    for (const n of [2, 3]) await cast(n, "rebel");
+    await cast(1, "obey");
+    const { id } = await opening(1, "obey");
+    expect((await match(uid(2), "law", "rebel"))!.id).toBe(id);
+    expect(await match(uid(3), "law", "rebel")).toBeNull();
+    await expect(line(3, id)).rejects.toMatchObject({ status: 409 });
+    await expect(live(uid(3), id, true)).rejects.toMatchObject({ status: 403 });
+    t += 110_000;
+    await live(uid(2), id, true);
+    t += 110_000;
+    expect(await match(uid(3), "law", "rebel")).toBeNull();
+    t += 11_000;
+    expect((await match(uid(3), "law", "rebel"))!.id).toBe(id);
+    await expect(line(2, id)).rejects.toMatchObject({ status: 409, message: "Someone else answered first." });
+    expect(await line(3, id)).toMatchObject({ status: "open", mine: "b", turn: "a" });
+  });
+
+  it("gives one line to one person when many come at once", async () => {
+    await cast(1, "obey");
+    const { id } = await opening(1, "obey");
+    for (let n = 2; n < 12; n++) await cast(n, "rebel");
+    const rush = await Promise.allSettled(Array.from({ length: 10 }, (_, i) => line(i + 2, id)));
+    expect(rush.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(await fightOf(1, id)).toMatchObject({ status: "open", lines: { length: 2 } });
+  });
+
+  it("joins two who both open, instead of leaving both waiting", async () => {
+    await cast(1, "obey");
+    await cast(2, "rebel");
+    const { id } = await opening(1, "obey");
+    expect(await opening(2, "rebel")).toMatchObject({ id, mine: "b", status: "open" });
+  });
+
+  it("joins them also when they open at the very same moment", async () => {
+    for (let n = 10; n < 34; n += 2) {
+      await Promise.all([cast(n, "obey"), cast(n + 1, "rebel")]);
+      const [x, y] = await Promise.all([opening(n, "obey"), opening(n + 1, "rebel")]);
+      const stored = await (await testDb()).db.collection("g_fights").find({ $or: [{ a: uid(n) }, { b: uid(n) }, { a: uid(n + 1) }, { b: uid(n + 1) }] }).toArray();
+      expect(stored).toMatchObject([{ status: "open", lines: { length: 2 } }]);
+      expect(new Set([x.id, y.id])).toEqual(new Set([stored[0]._id]));
+    }
+  });
+
+  it("never matches anyone with themselves, twice on a topic, with someone blocked or reported", async () => {
+    const [x, y, z] = topicsFor(day()).map((s) => s.id);
+    await cast(1, "obey");
+    await opening(1, "obey", x);
+    expect(await match(uid(1), x, "rebel")).toBeNull(); // and their side is settled
+    expect((await opening(1, "rebel", x)).aSide).toBe("obey");
+    await cast(2, "rebel");
+    const first = (await match(uid(2), x, "rebel"))!;
+    await line(2, first.id);
+    expect(await match(uid(2), x, "rebel")).toBeNull(); // the second line of 1 on x
+    await opening(1, "obey", y);
+    expect(await match(uid(2), y, "rebel")).not.toBeNull(); // another topic is fine
+    await expect(end(uid(3), first.id, "block")).rejects.toMatchObject({ status: 404 });
+    await end(uid(1), first.id, "block");
+    expect(await match(uid(2), y, "rebel")).toBeNull();
+    t += 4 * DAY_MS;
+    for (const n of [1, 2, 3]) await cast(n, n === 1 ? "obey" : "rebel");
+    await opening(2, "rebel");
+    expect(await match(uid(1), "law", "obey")).toBeNull(); // for good
+
+    const { id } = await opening(1, "obey", "law");
+    await match(uid(3), "law", "rebel");
+    await report(uid(3), "a", "fight", id);
+    expect(await match(uid(3), "law", "rebel")).toBeNull();
+    const other = topicsFor(day())[0].id;
+    await opening(1, "obey", other);
+    expect(await match(uid(3), other, "rebel")).toBeNull();
+    expect((await topics(uid(3))).find((s) => s.id === other)!.waiting).toEqual({ obey: 0, rebel: 0 });
+    expect(z).toBeDefined();
+  });
+
+  it("prefers the ruler, then whoever is here, then who waited longest", async () => {
+    await reignOf1();
+    for (const n of [2, 3]) await cast(n, "obey");
+    await opening(2, "obey");
+    t += 60_000;
+    await opening(3, "obey");
+    t += 60_000;
+    const first = async (who: number) => {
+      await cast(who, "rebel");
+      return (await match(uid(who), "law", "rebel"))!.a;
+    };
+    expect((await first(10)).name).toBe(await nameOf(2));
+    t += 200_000;
+    await news(uid(3), t); // their screen is on
+    expect((await first(11)).name).toBe(await nameOf(3));
+    expect(await opening(1, "obey")).toMatchObject({ aSide: "obey", a: { title: "Ruler" } });
+    expect(await first(12)).toMatchObject({ name: await nameOf(1), title: "Ruler" });
+  });
+
+  it("offers today's law and five topics a day, with honest numbers", async () => {
+    expect(TOPICS.length).toBeGreaterThanOrEqual(60);
+    expect(new Set([...TOPICS, ...PREPARED]).size).toBe(TOPICS.length + PREPARED.length);
+    for (const text of TOPICS) {
+      expect(parseLaw(text), text).toBe(text);
+      expect(isAbusive(text), text).toBe(false);
+    }
+    const days = Array.from({ length: TOPICS.length / 5 }, (_, i) => topicsFor(dayOf(MONDAY + i * DAY_MS)).map((s) => s.law));
+    expect(days.every((d) => d.length === 5)).toBe(true);
+    expect(new Set(days.flat()).size).toBe(TOPICS.length);
+
+    await cast(1, "obey");
+    await cast(2, "rebel");
+    const topic = topicsFor(day())[2].id;
+    await opening(1, "obey", topic);
+    const seen = await topics(uid(2));
+    expect(seen.map((s) => s.id)).toEqual(["law", ...topicsFor(day()).map((s) => s.id)]);
+    expect(seen[0]).toMatchObject({ side: "rebel", waiting: { obey: 0, rebel: 0 } });
+    expect(seen[3]).toMatchObject({ side: null, waiting: { obey: 1, rebel: 0 } });
+    expect((await topics(uid(1)))[3]).toMatchObject({ side: "obey", waiting: { obey: 0, rebel: 0 } });
+  });
+
+  it("allows five open arguments at once", async () => {
+    await cast(1, "obey");
+    const all = topicsFor(day()).map((s) => s.id);
+    const { id } = await opening(1, "obey");
+    for (const topic of all.slice(0, 4)) await opening(1, "obey", topic);
+    await expect(opening(1, "obey", all[4])).rejects.toMatchObject({ status: 409 });
+    await expect(match(uid(1), all[4], "obey")).rejects.toMatchObject({ status: 409 });
+    expect((await getState(uid(1))).fights).toHaveLength(5);
+    await end(uid(1), id, "leave"); // takes the line back
+    expect((await getState(uid(1))).fights).toHaveLength(4);
+    await opening(1, "obey", all[4]);
+  });
+});
+
+describe("arguments", () => {
+  it("take turns, three lines each, and are then over", async () => {
+    const { id } = await open(1, 2);
+    await expect(line(2, id)).rejects.toMatchObject({ status: 409 });
+    await expect(line(3, id)).rejects.toMatchObject({ status: 409, message: "Someone else answered first." });
+    for (const bad of ["", "  ", "x".repeat(141), { $ne: "" }]) await expect(say(uid(1), "a", { id }, bad)).rejects.toMatchObject({ status: 400 });
+    const twice = await Promise.allSettled([line(1, id, "One."), line(1, id, "Two."), line(1, id, "Three.")]);
     expect(twice.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-    for (const bad of ["nope", "f".repeat(24), undefined, { $ne: null }]) {
-      await expect(judge(uid(3), "a", bad, "obey")).rejects.toMatchObject({ status: 404 });
-    }
-    await expect(judge(uid(3), "a", id, "maybe")).rejects.toMatchObject({ status: 400 });
-    await Promise.all(Array.from({ length: 8 }, (_, i) => judge(uid(10 + i), `n${i}`, id, i < 6 ? "obey" : "rebel")));
-    const law = (await getState(uid(1))).myLaw!;
-    expect(law.judged).toBe(9);
-    const db = (await testDb()).db;
-    expect(await db.collection("g_judgments").countDocuments({ lawId: id })).toBe(9);
-    expect(await getLaw(id, uid(10))).toMatchObject({ side: "obey", judged: 9, mine: false });
-    await reply(uid(10), "a", id, "Finally.");
-    expect((await getState(uid(1))).myLaw!.replies).toBe(1);
+    await line(2, id, "x".repeat(140));
+    await line(1, id);
+    const over = await line(2, id);
+    expect(over).toMatchObject({ status: "over", end: "full", mine: "b" });
+    expect(over.lines.map((l) => l.by).join("")).toBe("ababab");
+    await expect(line(1, id)).rejects.toMatchObject({ status: 409 });
+    for (const bad of ["nope", "f".repeat(24), { $ne: null }]) await expect(say(uid(1), "a", { id: bad }, "Hi.")).rejects.toMatchObject({ status: 404 });
   });
 
-  it("take at most 30 judgments from one network", async () => {
-    const id = await rival(1);
-    const rush = await Promise.allSettled(Array.from({ length: 36 }, (_, i) => judge(uid(100 + i), "cafe", id, "obey")));
+  it("show who is here and typing, only to the two of them", async () => {
+    const { id } = await open(1, 2);
+    expect(await live(uid(2), id, false)).toMatchObject({ here: true, typing: false });
+    await live(uid(1), id, true);
+    expect(await live(uid(2), id, false)).toMatchObject({ typing: true });
+    t += 5000;
+    expect(await live(uid(2), id, false)).toMatchObject({ here: true, typing: false });
+    t += 20_000;
+    expect(await live(uid(2), id, false)).toMatchObject({ here: false });
+    await expect(live(uid(3), id, false)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("end at once when someone concedes, and the other has won", async () => {
+    const { id } = await open(1, 2);
+    const result = await end(uid(2), id, "concede");
+    expect(result).toMatchObject({ status: "over", end: "conceded", score: { winner: "a" } });
+    expect(await me(1)).toMatchObject({ wins: 1, title: "Heir to the throne" });
+    expect(await me(2)).toMatchObject({ wins: 0, title: "Citizen" });
+    expect(await nextFights(uid(9), [])).toEqual([]);
+    await expect(judge(uid(9), "a", id, "a")).rejects.toMatchObject({ status: 404 });
+    for (const who of [1, 2]) await expect(end(uid(who), id, "concede")).rejects.toMatchObject({ status: 409 });
+    const waiting = await opening(1, "rebel");
+    await expect(end(uid(1), waiting.id, "concede")).rejects.toMatchObject({ status: 409 });
+    for (const bad of ["win", undefined]) await expect(end(uid(1), id, bad)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("count one win when both concede at the same moment", async () => {
+    const { id } = await open(1, 2);
+    const both = await Promise.allSettled([end(uid(1), id, "concede"), end(uid(2), id, "concede")]);
+    expect(both.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect((await me(1)).wins + (await me(2)).wins).toBe(1);
+  });
+
+  it("can be left without a winner", async () => {
+    const { id } = await open(1, 2);
+    expect(await end(uid(1), id, "leave")).toMatchObject({ status: "over", end: "left", score: { winner: null } });
+    await expect(line(1, id)).rejects.toMatchObject({ status: 409 });
+    expect(await getFight(id, null)).toBeNull();
+    expect(await nextFights(uid(9), [])).toEqual([]);
+  });
+
+  it("go to the judges after 30 minutes of silence, if both have spoken", async () => {
+    const { id } = await open(1, 2);
+    await cast(3, "obey");
+    const waiting = await opening(3, "obey");
+    t += 29 * 60_000;
+    await line(1, id);
+    t += 29 * 60_000;
+    expect((await fightOf(1, id)).status).toBe("open");
+    t += 2 * 60_000;
+    expect(await fightOf(1, id)).toMatchObject({ status: "over", end: "silence" });
+    expect((await fightOf(3, waiting.id)).status).toBe("waiting");
+    expect((await nextFights(uid(9), [])).map((f) => f.id)).toEqual([id]);
+    process.env.MEMEOSTAN_SILENCE_MINUTES = "1";
+    const next = await open(4, 5, "obey");
+    t += 61_000;
+    expect((await fightOf(4, next.id)).end).toBe("silence");
+  });
+
+  it("end with their day", async () => {
+    t = MONDAY + DAY_MS - 60_000;
+    const { id } = await open(1, 2);
+    await cast(3, "rebel");
+    await opening(3, "rebel");
+    t += 5000;
+    const asked = t;
+    t += 120_000;
+    expect((await getState(uid(1))).fights).toEqual([]);
+    expect((await news(uid(1), asked)).items).toMatchObject([{ kind: "judging", fight: id }]);
+    await expect(line(1, id)).rejects.toMatchObject({ status: 404 });
+    await expect(end(uid(1), id, "concede")).rejects.toMatchObject({ status: 409 });
+    await cast(4, "obey");
+    expect(await match(uid(4), "law", "obey")).toBeNull();
+    expect(await nextFights(uid(9), [])).toMatchObject([{ id, past: true }]);
+  });
+
+  it("are limited per citizen", async () => {
+    await cast(1, "obey");
+    const rush = await Promise.allSettled(Array.from({ length: 50 }, () => say(uid(1), "a", { id: "f".repeat(24) }, "Hi.")));
+    expect(rush.filter((r) => r.status === "rejected" && r.reason.status === 429).length).toBeGreaterThanOrEqual(10);
+  });
+});
+
+describe("judging", () => {
+  it("is once per citizen, never of one's own, and shows the score only afterwards", async () => {
+    const id = await finished(1, 2);
+    for (const who of [1, 2]) await expect(judge(uid(who), "a", id, "a")).rejects.toMatchObject({ status: 403 });
+    await judged(id, 2, 0);
+    const [card] = await nextFights(uid(9), []);
+    expect(card).toMatchObject({ id, score: null, pick: null, mine: null });
+    expect(await getFight(id, null)).toMatchObject({ score: null });
+    expect((await freshFights(uid(9), 0))[0].score).toBeNull();
+    const twice = await Promise.allSettled([judge(uid(9), "a", id, "a"), judge(uid(9), "b", id, "b")]);
+    expect(twice.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect((await getFight(id, uid(9)))!.score!.judged).toBe(3);
+    expect(await nextFights(uid(9), [])).toEqual([]);
+    for (const bad of ["nope", "f".repeat(24), undefined, { $ne: null }]) await expect(judge(uid(8), "a", bad, "a")).rejects.toMatchObject({ status: 404 });
+    await expect(judge(uid(8), "a", id, "obey")).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("takes at most 30 verdicts from one network, and counts all of a rush", async () => {
+    const id = await finished(1, 2);
+    const rush = await Promise.allSettled(Array.from({ length: 36 }, (_, i) => judge(uid(100 + i), "cafe", id, i % 3 ? "a" : "b")));
     expect(rush.filter((r) => r.status === "fulfilled")).toHaveLength(30);
-    expect((await getLaw(id, null))!.judged).toBe(30);
+    const { score } = await fightOf(1, id);
+    expect(score!.judged).toBe(30);
+    expect(score!.winner).toBe("a");
   });
 
-  it("return the true count to whoever judges, also when others were faster", async () => {
-    const id = await rival(1);
-    await judged(id, 2, 1);
-    expect(await judge(uid(9), "a", id, "rebel")).toMatchObject({ id, judged: 4, obey: 2, side: "rebel" });
+  it("needs three judges and a majority, and changes its mind with them", async () => {
+    const id = await finished(1, 2);
+    const winner = async () => (await fightOf(1, id)).score!.winner;
+    await judged(id, 1, 1);
+    expect([await winner(), (await me(1)).wins]).toEqual([null, 0]);
+    await judged(id, 1, 0);
+    expect([await winner(), (await me(1)).wins]).toEqual(["a", 1]);
+    await judged(id, 0, 1);
+    expect(await winner()).toBe("a"); // even
+    await judged(id, 0, 1);
+    expect([await winner(), (await me(1)).wins, (await me(2)).wins]).toEqual(["b", 0, 1]);
   });
 
-  it("tell a judge what others made of it, in numbers first and in percent from 10", () => {
-    const say = (obey: number, rebel: number, side: Side, palace = false) => verdict({ judged: obey + rebel, obey, palace }, side);
-    expect(say(1, 0, "obey")).toBe("First verdict on this law. Its writer will see it.");
-    expect(say(0, 1, "rebel", true)).toBe("First verdict on this law.");
-    expect(say(3, 1, "obey")).toBe("You and 2 of 3 others would obey.");
-    expect(say(3, 1, "rebel")).toBe("You’re the only rebel so far.");
-    expect(say(1, 1, "obey")).toBe("You’re the only one who would obey so far.");
-    expect(say(0, 4, "rebel")).toBe("You and all 3 others rebelled.");
-    expect(say(3, 3, "rebel")).toBe("Split right down the middle: 3 obey, 3 rebel.");
-    expect(say(5, 5, "obey")).toBe("Split right down the middle.");
-    expect(say(12, 0, "obey")).toBe("Everyone obeys this one.");
-    expect(say(23, 2, "rebel")).toBe("You’re in the 8% who rebel.");
-    expect(say(13, 12, "obey")).toBe("Nearly even: 52% would obey, like you.");
-    expect(say(3, 17, "rebel")).toBe("85% rebel, like you.");
-    for (let n = 1; n <= 30; n++) for (let o = 0; o <= n; o++) {
-      if (o) expect(say(o, n - o, "obey")).not.toMatch(/NaN|undefined|\b0 of|-/);
-      if (o < n) expect(say(o, n - o, "rebel")).not.toMatch(/NaN|undefined|\b0 of|-/);
+  it("brings what needs judges first, the latest first, then the rest and earlier days", async () => {
+    const [x, y] = topicsFor(day()).map((s) => s.id);
+    const old = await finished(1, 2);
+    t += DAY_MS;
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) await cast(n, n % 2 ? "rebel" : "obey");
+    const [tx, ty] = topicsFor(day()).map((s) => s.id);
+    const busy = await finished(1, 2, "rebel", tx);
+    await judged(busy, 3, 3);
+    const p = await finished(3, 4, "rebel", tx);
+    t += 1000;
+    const q = await finished(5, 6, "rebel", ty);
+    t += 1000;
+    const r = await finished(7, 8, "rebel", ty);
+    const ids = async (who: number, skip: string[] = []) => (await nextFights(uid(who), skip)).map((f) => f.id);
+    expect(await ids(90)).toEqual([r, p, q, busy, old]);
+    expect(await ids(5)).toEqual([r, p, old, busy]); // not one topic twice in a row
+    expect(await ids(90, [r, p])).toEqual([q, busy, old]);
+    expect(await nextFights(null, [])).toEqual([]);
+    expect([x, y]).not.toContain(tx);
+  });
+
+  it("tells a judge what the others think, in numbers first and in percent from 10", () => {
+    const names = { a: "Ann", b: "Bo" };
+    const it = (forA: number, forB: number, pick: Seat) => ruling({ judged: forA + forB, forA }, pick, names);
+    expect(it(1, 0, "a")).toBe("You’re the first judge. Three can decide it.");
+    expect(it(3, 1, "a")).toBe("You and 2 of 3 others pick Ann.");
+    expect(it(3, 1, "b")).toBe("You’re the only one for Bo so far.");
+    expect(it(0, 4, "b")).toBe("You and all 3 others pick Bo.");
+    expect(it(3, 3, "b")).toBe("Dead even: 3 against 3.");
+    expect(it(23, 2, "b")).toBe("You’re in the 8% for Bo.");
+    expect(it(3, 17, "b")).toBe("85% pick Bo, like you.");
+    expect(it(12, 0, "a")).toBe("Everyone picks Ann.");
+    for (let n = 1; n <= 30; n++) for (let a = 0; a <= n; a++) {
+      if (a) expect(it(a, n - a, "a")).not.toMatch(/NaN|undefined|\b0 of|-/);
+      if (a < n) expect(it(a, n - a, "b")).not.toMatch(/NaN|undefined|\b0 of|-/);
     }
   });
 
-  it("know their place in line for the throne, by the rule that decides it", async () => {
-    const place = async (who: number) => (await getState(uid(who))).myLaw!.place;
-    const good = await rival(1);
-    const better = await rival(2);
-    const hated = await rival(3);
-    await judged(good, 2, 0);
-    expect(await place(1)).toBeNull(); // too few verdicts
-    await judged(good, 1, 0);
-    await judged(better, 9, 0);
-    await judged(hated, 0, 5);
-    expect([await place(1), await place(2), await place(3)]).toEqual([2, 1, null]);
-    await remove("law", better);
-    expect(await place(1)).toBe(1);
+  it("allows one changeable reaction, never to one's own argument", async () => {
+    const id = await finished(1, 2);
+    await react(uid(3), "a", id, "😂");
+    await Promise.all(["👑", "👑", "👑"].map((e) => react(uid(3), "a", id, e)));
+    expect((await getFight(id, uid(3)))!.reaction).toBe("👑");
+    expect(await (await testDb()).db.collection("g_reactions").countDocuments()).toBe(1);
+    await expect(react(uid(1), "a", id, "👑")).rejects.toMatchObject({ status: 403 });
+    for (const bad of ["💩", undefined, { $ne: "" }]) await expect(react(uid(3), "a", id, bad)).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe("titles", () => {
+  /** Beats so many different people by their concession. */
+  async function beat(who: number, side: Side, opponents: number[]) {
+    await cast(who, side).catch(() => {});
+    for (const n of opponents) {
+      const { id } = await open(who, n, side);
+      await end(uid(n), id, "concede");
+    }
+  }
+
+  it("rise with wins over different people on that day", async () => {
+    expect([0, 1, 2, 3, 4, 9].map((n) => nextTitle(n))).toEqual([
+      { wins: 1, title: "Troublemaker" }, { wins: 1, title: "Orator" }, { wins: 2, title: "Minister" }, { wins: 1, title: "Minister" }, null, null,
+    ]);
+    await crown(uid(99));
+    await beat(1, "obey", [2]);
+    expect(await me(1)).toMatchObject({ wins: 1, title: "Troublemaker", up: { wins: 1, title: "Orator" } });
+    const topic = topicsFor(day())[0].id;
+    const { id } = await open(1, 2, "obey", topic);
+    await end(uid(2), id, "concede"); // the same person again
+    expect((await me(1)).wins).toBe(1);
+    await beat(1, "obey", [3]);
+    expect((await me(1)).title).toBe("Orator");
+    await beat(1, "obey", [4, 5]);
+    expect(await me(1)).toMatchObject({ wins: 4, title: "Minister", up: null });
+    expect((await getState(uid(1))).heir).toBeNull(); // no rebel has won
     t += DAY_MS;
-    expect(await isRuler(1)).toBe(true);
+    expect(await me(1)).toMatchObject({ wins: 0, title: "Citizen" });
+  });
+
+  it("make the leading rebel heir while someone rules", async () => {
+    await reignOf1();
+    await beat(2, "obey", [10, 11]);
+    await beat(3, "rebel", [12]);
+    expect((await me(2)).title).toBe("Orator");
+    expect((await me(3)).title).toBe("Heir to the throne");
+    expect((await getState(null)).heir).toEqual({ name: await nameOf(3), wins: 1, mine: false });
+    expect((await persons([uid(1)]))(uid(1)).title).toBe("Ruler");
+  });
+
+  it("give the throne to the rebel who won the most, under a palace law", async () => {
+    await reignOf1("obey"); // 2
+    await beat(2, "obey", [10, 11, 12]);
+    await beat(3, "rebel", [13]);
+    await beat(4, "rebel", [14, 15]);
+    for (const n of [5, 6, 7, 8, 9]) await cast(n, "rebel");
+    const king = await nameOf(1);
+    t += DAY_MS;
+    const states = await Promise.all(Array.from({ length: 10 }, () => getState(uid(4))));
+    for (const s of states) {
+      expect(s.me).toMatchObject({ isRuler: true, title: "Ruler" });
+      expect(s.ruler).toMatchObject({ day: 1, atStake: false, mustWrite: true });
+      expect(s.law).toMatchObject({ text: palaceLaw(day()), by: null });
+      expect(s.yesterday).toMatch(new RegExp(`${king} has fallen. You won 2 arguments, so you rule now.$`));
+      expect(s.history[0]).toContain(`${s.me!.name} won 2 arguments and took over.`);
+    }
+    expect((await getState(uid(2))).yesterday).toMatch(/won 2 arguments and rules now\. You won 3 arguments\.$/);
+  });
+
+  it("settle ties by the judges' share, then by who was first", async () => {
+    const rank = async () => (await ranking(day())).map((s) => s.uid);
+    await judged(await finished(1, 2), 3, 1);
+    t += 1000;
+    await judged(await finished(3, 4), 4, 0);
+    expect(await rank()).toEqual([uid(3), uid(1)]);
+    t += 1000;
+    await judged(await finished(5, 6), 4, 0);
+    expect(await rank()).toEqual([uid(3), uid(5), uid(1)]);
+    t += DAY_MS;
+    expect(await isRuler(3)).toBe(true);
+  });
+
+  it("open the throne to every voter when the ruler sleeps, and to nobody when they stay", async () => {
+    await crown(uid(1));
+    t += DAY_MS;
+    await beat(2, "obey", [10, 11]);
+    await beat(3, "rebel", [12]);
+    await beat(1, "obey", [13, 14, 15]); // the sleeper cannot follow themselves
+    t += DAY_MS;
+    expect(await isRuler(2)).toBe(true);
+    await writeLaw(uid(2), "Still here.");
+    await beat(5, "rebel", [10]);
+    t += DAY_MS;
+    expect(await isRuler(2)).toBe(true);
+    expect((await getState(uid(5))).yesterday).toContain("You won 1 argument.");
+  });
+
+  it("ignore arguments that were hidden or deleted, and verdicts after midnight", async () => {
+    const a = await finished(1, 2);
+    await judged(a, 3, 0);
+    const b = await finished(3, 4);
+    await judged(b, 3, 0);
+    const c = await finished(5, 6, "obey");
+    await judged(c, 2, 1);
+    const late = await finished(7, 8);
+    await judged(late, 2, 0);
+    for (const n of [20, 21, 22]) await report(uid(n), `rip${n}`, "fight", a);
+    await remove("fight", b);
+    expect((await ranking(day())).map((s) => s.uid)).toEqual([uid(5)]);
+    t += DAY_MS;
+    await judged(late, 5, 0); // the first thing that happens on the new day
+    expect(await isRuler(5)).toBe(true);
   });
 });
 
 describe("news", () => {
-  const since = (who: number, at: number) => news(uid(who), at);
+  const since = async (who: number, at: number) => (await news(uid(who), at)).items;
 
-  it("tells a writer about verdicts, reactions and replies, without saying whose verdict it was", async () => {
-    const id = await rival(1);
-    t += 60_000;
+  it("tells both what happened in their argument, with the other's name", async () => {
+    await cast(1, "rebel");
+    await cast(2, "obey");
+    const { id } = await opening(1, "rebel");
     const start = t;
-    expect((await since(1, start)).items).toEqual([]);
-    t += 1000;
-    await judge(uid(2), "a", id, "rebel");
-    t += 10;
-    await react(uid(2), "a", id, "🍅");
-    t += 10;
-    await reply(uid(2), "a", id, "No.");
-    const { items, now } = await since(1, start);
-    const law = { id, text: "Law number 1.", mine: true };
-    expect(items).toMatchObject([
-      { kind: "verdict", law, side: "rebel" },
-      { kind: "reaction", law, emoji: "🍅", who: { name: await nameOf(2) } },
-      { kind: "reply", law, text: "No.", who: { name: await nameOf(2) } },
+    t += 5000;
+    await line(2, id, "No.");
+    expect(await since(1, start)).toMatchObject([{ kind: "answer", fight: id, text: "No.", who: { name: await nameOf(2), title: "Citizen" } }]);
+    expect(await since(2, start)).toEqual([]); // the opening line they answered
+    for (const who of [1, 2, 1, 2]) {
+      t += 5000;
+      await line(who, id);
+    }
+    const over = t;
+    expect((await since(1, over)).map((i) => i.kind)).toEqual(["answer", "judging"]);
+    expect((await since(2, over)).map((i) => i.kind)).toEqual(["judging"]);
+    t += 5000;
+    await react(uid(9), "a", id, "🍅");
+    await judged(id, 2, 1);
+    const all = await since(1, t);
+    expect(all).toMatchObject([
+      { kind: "reaction", emoji: "🍅", who: { name: await nameOf(9) } },
+      { kind: "result", result: { won: true, votes: 2, judged: 3 }, title: "Heir to the throne" },
     ]);
-    expect(items[0].who).toBeUndefined();
-    expect(JSON.stringify(items)).not.toContain(uid(2));
-    expect(new Set(items.map((i) => i.id)).size).toBe(3);
+    expect((await since(2, t))[1]).toMatchObject({ kind: "result", result: { won: false, votes: 2, judged: 3 } });
+    expect((await since(2, t))[1].title).toBeUndefined();
+    expect(JSON.stringify(all)).not.toContain(uid(9));
+    const later = t + 5000;
     t += 10_000;
-    expect((await since(1, now + 5000)).items).toEqual([]);
-    expect((await since(3, start)).items).toEqual([]);
+    expect(await since(1, later)).toEqual([]);
+    expect(await since(3, 0)).toEqual([]);
+    await remove("fight", id);
+    expect(await since(1, start)).toEqual([]);
     for (const bad of [null, "x", "-5", "1e99", "NaN"]) expect((await news(uid(1), bad)).now).toBe(t);
     expect(await news(null, start)).toEqual({ now: t, items: [], fresh: [] });
   });
 
-  it("tells those who replied what others answered after them, and nothing hidden", async () => {
-    const id = await rival(1);
+  it("tells only the other one about a concession or a goodbye", async () => {
+    const x = await open(1, 2);
+    const y = await open(3, 4);
+    t += 5000;
     const start = t;
-    await reply(uid(2), "a", id, "Before.");
-    t += 1000;
-    await reply(uid(3), "b", id, "Mine.");
-    t += 1000;
-    const list = await reply(uid(4), "c", id, "After.");
-    expect((await since(3, start)).items).toMatchObject([{ kind: "reply", text: "After.", law: { id, mine: false } }]);
-    expect((await since(2, start)).items).toHaveLength(2);
-    await remove("reply", list[2].id);
-    expect((await since(3, start)).items).toEqual([]);
-    await remove("law", id);
-    expect((await since(2, start)).items).toEqual([]);
+    await end(uid(2), x.id, "concede");
+    await end(uid(4), y.id, "leave");
+    expect(await since(1, start)).toMatchObject([{ kind: "conceded", title: "Heir to the throne" }]);
+    expect(await since(2, start)).toEqual([]);
+    expect(await since(3, start)).toMatchObject([{ kind: "left" }]);
+    expect(await since(4, start)).toEqual([]);
   });
 
-  it("brings a new law to everyone else at once, until 5 have judged it", async () => {
-    await rival(2, "Old news.");
-    t += 60_000;
+  it("brings an argument that just ended to everyone else, until 5 have judged it", async () => {
     const start = t;
-    t += 100;
-    const id = await rival(1);
-    expect((await since(3, start)).fresh).toMatchObject([{ id, side: null }]);
-    expect((await since(1, start)).fresh).toEqual([]); // their own
-    expect((await nextLaws(uid(3), []))[0].id).toBe(id);
-    await judge(uid(3), "a", id, "obey");
-    expect((await since(3, start)).fresh).toEqual([]);
+    const id = await finished(1, 2);
+    const fresh = async (who: number) => (await news(uid(who), start)).fresh.map((f: FightView) => f.id);
+    expect([await fresh(3), await fresh(1), await fresh(2)]).toEqual([[id], [], []]);
+    await judge(uid(3), "a", id, "a");
+    expect([await fresh(3), await fresh(4)]).toEqual([[], [id]]);
     await judged(id, 2, 2);
-    expect((await since(4, start)).fresh).toEqual([]);
-  });
-
-  it("allows one changeable reaction to another citizen's law", async () => {
-    const id = await rival(1);
-    await react(uid(2), "a", id, "😂");
-    await Promise.all(["👑", "👑", "👑"].map((e) => react(uid(2), "a", id, e)));
-    expect((await getState(uid(1))).myLaw!.reactions).toEqual([{ name: await nameOf(2), emoji: "👑" }]);
-    expect((await getLaw(id, uid(2)))!.reaction).toBe("👑");
-    await expect(react(uid(1), "a", id, "👑")).rejects.toMatchObject({ status: 403 });
-    for (const bad of ["💩", undefined, { $ne: "" }]) await expect(react(uid(2), "a", id, bad)).rejects.toMatchObject({ status: 400 });
-    const palace = (await nextLaws(uid(2), [])).find((l) => l.palace)!;
-    await expect(react(uid(2), "a", palace.id, "😂")).rejects.toMatchObject({ status: 404 });
-    const rush = await Promise.allSettled(Array.from({ length: 70 }, (_, i) => react(uid(2), "a", id, i % 2 ? "😂" : "🍅")));
-    expect(rush.filter((r) => r.status === "fulfilled").length).toBeLessThanOrEqual(56);
-  });
-});
-
-describe("the stack", () => {
-  const ids = async (who: number, skip: string[] = []) => (await nextLaws(uid(who), skip)).map((l) => l.id);
-
-  it("mixes new laws with the most divisive ones and spreads palace laws between them", async () => {
-    const even = await rival(1);
-    const loved = await rival(2);
-    await judged(even, 5, 5);
-    await judged(loved, 10, 0);
-    const older = await rival(6);
-    t += 1000;
-    const newest = await rival(7);
-    const first = await nextLaws(uid(9), []);
-    expect(first).toHaveLength(9);
-    expect(first.map((l) => l.palace)).toEqual([false, false, true, false, false, true, true, true, true]);
-    expect(first.filter((l) => !l.palace).map((l) => l.id)).toEqual([newest, even, older, loved]);
-    expect(first[2]).toMatchObject({ name: "Palace", face: null });
-    expect(first.every((l) => l.side === null && !l.mine)).toBe(true);
-    expect(await ids(6)).not.toContain(older);
-
-    const seen: string[] = [];
-    for (let batch = await ids(9); batch.length; batch = await ids(9, seen.slice(-20))) {
-      for (const id of batch) {
-        await judge(uid(9), "a", id, "obey");
-        seen.push(id);
-      }
-    }
-    expect(new Set(seen).size).toBe(seen.length);
-    expect(seen).toHaveLength(4 + 15);
-    expect(await ids(9)).toEqual([]);
-    expect(await nextLaws(null, [])).toEqual([]);
-  });
-
-  it("varies the order of equally divisive laws", async () => {
-    for (let n = 1; n <= 6; n++) await judged(await rival(n), 3, 3);
-    const orders = new Set<string>();
-    for (let i = 0; i < 12; i++) orders.add((await ids(9)).slice(0, 6).join());
-    expect(orders.size).toBeGreaterThan(1);
-  });
-
-  it("has enough clean palace laws, 15 a day, unlike the main list, that stay judged", async () => {
-    expect(FILLER.length).toBeGreaterThanOrEqual(60);
-    expect(new Set([...FILLER, ...PREPARED]).size).toBe(FILLER.length + PREPARED.length);
-    for (const text of FILLER) {
-      expect(parseLaw(text), text).toBe(text);
-      expect(isAbusive(text), text).toBe(false);
-    }
-    const days = Array.from({ length: FILLER.length / 15 }, (_, i) => fillerFor(dayOf(MONDAY + i * DAY_MS)));
-    expect(days.every((d) => d.length === 15)).toBe(true);
-    expect(new Set(days.flat()).size).toBe(FILLER.length);
-
-    const batches = await Promise.all(Array.from({ length: 8 }, () => ids(9)));
-    expect(batches.every((b) => b.length === 9)).toBe(true);
-    const id = fillerId(fillerFor(day())[0]);
-    await judge(uid(9), "a", id, "obey");
-    t += days.length * DAY_MS; // the same 15 come round
-    const skip: string[] = [];
-    for (let b = await ids(9); b.length; b = await ids(9, skip)) skip.push(...b);
-    expect(skip).toHaveLength(14);
-    expect(skip).not.toContain(id);
-  });
-});
-
-describe("succession", () => {
-  it("ranks by what is surely liked, not by the bare share", () => {
-    expect(liking(40, 45)).toBeGreaterThan(liking(3, 3));
-    expect(liking(45, 50)).toBeGreaterThan(liking(40, 50));
-    expect(liking(0, 0)).toBe(0);
-    expect(liking(0, 10)).toBeCloseTo(0);
-  });
-
-  it("gives the throne to the best liked law, which is the law from its writer's first day", async () => {
-    await reignOf1("rebel", "rebel", "rebel");
-    const few = await rival(10, "Three fans.", "rebel");
-    t += 1000;
-    const best = await rival(11, "Well liked.", "rebel");
-    const early = await rival(12, "Not enough.", "rebel");
-    await judged(few, 3, 0);
-    await judged(best, 12, 1);
-    await judged(early, 2, 0);
-    const filler = fillerId(fillerFor(day())[0]);
-    await nextLaws(uid(50), []);
-    await judged(filler, 25, 0);
-    t += DAY_MS;
-    const states = await Promise.all(Array.from({ length: 10 }, () => getState(uid(11))));
-    const king = await nameOf(1);
-    for (const s of states) {
-      expect(s.me!.isRuler).toBe(true);
-      expect(s.law).toMatchObject({ text: "Well liked.", by: s.me!.name, face: s.me!.face, mine: true });
-      expect(s.ruler).toMatchObject({ day: 1, atStake: true, mustWrite: true });
-      expect(s.yesterday).toBe(`100% rebelled. ${king} has fallen. Your law won, so you rule now. 13 strangers judged your law: 92% would obey.`);
-      expect(s.history[0]).toBe(`Rebels threw out ${king} with 100%. ${s.me!.name} had the best rival law and took over.`);
-    }
-    await expect(cast(11, "obey")).rejects.toMatchObject({ status: 403 });
-    // At stake at once: rebels can end it the same day.
-    for (const n of [2, 3, 4]) await cast(n, "rebel");
-    await writeLaw(uid(11), "Unused.");
-    t += DAY_MS;
-    expect(await isRuler(11)).toBe(false);
-  });
-
-  it("settles a tie for the earliest law", async () => {
-    const first = await rival(5, "First.");
-    t += 1000;
-    const second = await rival(4, "Second.");
-    await judged(second, 4, 1);
-    await judged(first, 4, 1);
-    t += DAY_MS;
-    expect((await getState(null)).law.text).toBe("First.");
-  });
-
-  it("works the same when the ruler falls asleep or the throne is empty, and not when they survive", async () => {
-    await judged(await rival(2, "For the empty throne."), 3, 0);
-    t += DAY_MS;
-    expect((await getState(null)).law.text).toBe("For the empty throne.");
-    await judged(await rival(3, "While you slept."), 3, 1);
-    t += DAY_MS; // 2 wrote nothing
-    expect(await isRuler(3)).toBe(true);
-    await writeLaw(uid(3), "Still here.");
-    await judged(await rival(4, "Good but unlucky."), 9, 0);
-    t += DAY_MS;
-    expect((await getState(null)).law.text).toBe("Still here.");
-  });
-
-  it("never picks the fallen ruler, an unloved law, or one that is hidden or deleted", async () => {
-    await crown(uid(1));
-    t += DAY_MS;
-    await cast(1, "obey");
-    const { db } = await testDb(); // the ruler has no way to write one, so it is put there
-    await db.collection("g_rivals").insertOne({ uid: uid(1), text: "By the ruler.", at: t, day: day(), key: "x", judged: 20, obey: 20 });
-    await judged(await rival(2, "Hated."), 0, 9);
-    const hidden = await rival(3, "Hidden.");
-    const deleted = await rival(4, "Deleted.");
-    await judged(hidden, 9, 0);
-    await judged(deleted, 9, 0);
-    for (const n of [5, 6, 7]) await report(uid(n), `rip${n}`, "law", hidden);
-    await remove("law", deleted);
-    t += DAY_MS;
-    const state = await getState(null);
-    expect(state.law.by).toBeNull();
-    expect(state.history[0]).toContain("was drawn from the voters");
-    expect(await isRuler(1)).toBe(false);
-  });
-});
-
-describe("replies", () => {
-  it("are short, public, named and limited", async () => {
-    const id = await rival(1);
-    for (const bad of ["", "  ", "x".repeat(141), { $ne: "" }]) await expect(reply(uid(2), "a", id, bad)).rejects.toMatchObject({ status: 400 });
-    await expect(reply(uid(2), "a", "f".repeat(24), "hi")).rejects.toMatchObject({ status: 404 });
-    t += 1000;
-    await reply(uid(2), "a", id, "x".repeat(140));
-    t += 1000;
-    const list = await reply(uid(1), "b", id, "Thank you.");
-    expect(list.map((r) => [r.text.length, r.mine])).toEqual([[140, false], [10, true]]);
-    expect(list[0]).toMatchObject({ name: await nameOf(2), face: expect.any(String) });
-    expect((await getReplies(id, null)).every((r) => !r.mine)).toBe(true);
-    expect(JSON.stringify(list)).not.toContain(uid(2));
-    const burst = await Promise.allSettled(Array.from({ length: 8 }, () => reply(uid(2), "a", id, "again")));
-    expect(burst.filter((r) => r.status === "fulfilled")).toHaveLength(4);
-    t += 10 * 60_000 + 1;
-    await reply(uid(2), "a", id, "Later.");
+    expect(await fresh(4)).toEqual([]);
   });
 });
 
 describe("reports", () => {
-  it("hide a law after 3 citizens on 3 networks, and an admin can bring it back for good", async () => {
-    const id = await rival(1);
-    await expect(report(uid(1), "a", "law", id)).rejects.toMatchObject({ status: 403 });
-    for (const [who, ip] of [[2, "a"], [2, "b"], [2, "c"], [3, "a"], [4, "b"]] as const) await report(uid(who), ip, "law", id);
-    expect(await getLaw(id, null)).not.toBeNull(); // 3 citizens, but on 2 networks
-    expect((await nextLaws(uid(2), [])).map((l) => l.id)).not.toContain(id); // gone for who reported it
-    await report(uid(5), "c", "law", id);
-    expect(await getLaw(id, null)).toBeNull();
-    await expect(judge(uid(6), "a", id, "obey")).rejects.toMatchObject({ status: 404 });
-    await expect(getReplies(id, null)).rejects.toMatchObject({ status: 404 });
-    expect((await getState(uid(1))).myLaw!.hidden).toBe(true);
-    expect(await listReported()).toEqual([{ kind: "law", id, text: "Law number 1.", reports: 4, networks: 3, status: "hidden", cleared: false }]);
+  it("hide an argument after 3 citizens on 3 networks, and an admin can bring it back for good", async () => {
+    const id = await finished(1, 2);
+    await judged(id, 3, 0);
+    for (const [who, ip] of [[3, "a"], [3, "b"], [3, "c"], [4, "a"], [5, "b"]] as const) await report(uid(who), ip, "fight", id);
+    expect(await getFight(id, null)).not.toBeNull(); // 3 citizens, but on 2 networks
+    expect(await nextFights(uid(3), [])).toEqual([]); // gone for who reported it
+    expect((await news(uid(3), 1)).fresh).toEqual([]);
+    expect((await me(1)).wins).toBe(1);
+    await report(uid(6), "c", "fight", id);
+    expect(await getFight(id, null)).toBeNull();
+    expect((await me(1)).wins).toBe(0);
+    await expect(judge(uid(7), "a", id, "a")).rejects.toMatchObject({ status: 404 });
+    expect(await listReported()).toMatchObject([{ kind: "fight", id, reports: 4, networks: 3, status: "hidden", cleared: false, text: expect.stringContaining("Opening of 1. / Line of 2.") }]);
 
-    await restore("law", id);
-    for (const n of [7, 8, 9]) await report(uid(n), `z${n}`, "law", id);
-    expect(await getLaw(id, null)).not.toBeNull();
+    await restore("fight", id);
+    for (const n of [7, 8, 9]) await report(uid(n), `z${n}`, "fight", id);
+    expect(await getFight(id, null)).not.toBeNull();
+    expect((await me(1)).wins).toBe(1);
   });
 
-  it("hide replies too, and never touch palace laws", async () => {
-    const id = await rival(1);
-    const [{ id: r }] = await reply(uid(2), "a", id, "rude");
-    for (const n of [3, 4, 5]) await report(uid(n), `r${n}`, "reply", r);
-    expect(await getReplies(id, null)).toEqual([]);
-    expect((await getLaw(id, null))!.replies).toBe(0);
-    await restore("reply", r);
-    expect(await getReplies(id, null)).toHaveLength(1);
-    await remove("reply", r);
-    expect(await getReplies(id, null)).toEqual([]);
+  it("work on waiting lines, not on one's own, and an admin can delete for good", async () => {
+    await cast(1, "obey");
+    const { id } = await opening(1, "obey");
+    await expect(report(uid(1), "a", "fight", id)).rejects.toMatchObject({ status: 403 });
+    for (const n of [3, 4, 5]) await report(uid(n), `r${n}`, "fight", id);
+    await cast(6, "rebel");
+    expect(await match(uid(6), "law", "rebel")).toBeNull();
+    expect((await getState(uid(1))).fights).toEqual([]);
+    await remove("fight", id);
     expect(await listReported()).toEqual([]);
-
-    const [palace] = (await nextLaws(uid(9), [])).filter((l) => l.palace);
-    await expect(report(uid(3), "a", "law", palace.id)).rejects.toMatchObject({ status: 404 });
-    await expect(report(uid(3), "a", "today", day())).rejects.toMatchObject({ status: 404 });
-    for (const [kind, what] of [["meme", id], ["law", { $ne: "" }]]) {
-      await expect(report(uid(3), "a", kind, what)).rejects.toMatchObject({ status: 400 });
-    }
+    await expect(restore("fight", id)).rejects.toMatchObject({ status: 404 });
+    expect(JSON.stringify(await (await testDb()).db.collection("g_fights").find().toArray())).not.toContain("Opening");
+    for (const [kind, what] of [["meme", id], ["fight", { $ne: "" }]]) await expect(report(uid(3), "a", kind, what)).rejects.toMatchObject({ status: 400 });
   });
 
-  it("flag the law in force instead of hiding it, also through its own page", async () => {
-    const id = await rival(2, "From the stack.");
-    await judged(id, 5, 0);
-    t += DAY_MS;
-    await report(uid(5), "a", "today", day());
-    await report(uid(6), "b", "law", id);
-    await report(uid(7), "c", "law", id);
-    const state = await getState(null);
-    expect(state.law.text).toBe("From the stack.");
-    expect(await getLaw(id, null)).not.toBeNull();
+  it("flag the law in force instead of hiding it, and never touch palace laws", async () => {
+    await expect(report(uid(3), "a", "today", day())).rejects.toMatchObject({ status: 404 });
+    await reignOf1();
+    await ruler(); // the first visit of the day
+    await expect(report(uid(1), "a", "today", day())).rejects.toMatchObject({ status: 403 });
+    for (const n of [5, 6, 7]) await report(uid(n), `n${n}`, "today", day());
+    expect((await getState(null)).law.text).toBe("Naps are mandatory.");
     expect(await listReported()).toMatchObject([{ kind: "today", id: day(), status: "flagged", reports: 3 }]);
     await remove("today", day());
-    expect((await getState(null)).law).toMatchObject({ text: palaceLaw(day()), by: null });
-    expect((await getState(null)).ruler!.atStake).toBe(false);
-    expect(await getLaw(id, null)).toBeNull();
+    const state = await getState(null);
+    expect(state.law).toMatchObject({ text: palaceLaw(day()), by: null });
+    expect(state.ruler!.atStake).toBe(false);
     expect(await listReported()).toEqual([]);
-  });
-
-  it("leave a deleted law gone, with no second try that day", async () => {
-    const id = await rival(1);
-    await remove("law", id);
-    await expect(restore("law", id)).rejects.toMatchObject({ status: 404 });
-    await expect(writeRival(uid(1), "a", "Again.")).rejects.toMatchObject({ status: 409 });
-    expect((await getState(uid(1))).myLaw).toMatchObject({ hidden: true, text: "" });
   });
 });
 
 describe("citizens", () => {
   it("get a name and face on their first action, and can re-roll and change them everywhere", async () => {
     expect((await getState(uid(1))).me).toBeNull();
-    const id = await rival(1);
-    const before = (await getState(uid(1))).me!;
+    const id = await finished(1, 2);
+    const before = await me(1);
     expect(FACES).toContain(before.face);
     const face = FACES.find((f) => f !== before.face)!;
     await changeMe(uid(1), "a", { face });
     await changeMe(uid(1), "a", { newName: true });
-    const after = (await getState(uid(1))).me!;
+    const after = await me(1);
     expect(after).toMatchObject({ face });
-    expect(await getLaw(id, null)).toMatchObject({ name: after.name, face });
+    expect((await getFight(id, null))!.a).toMatchObject({ name: after.name, face });
     for (const bad of [{ face: "../secret" }, { face: 5 }, {}, { newName: "King Bob" }]) {
       await expect(changeMe(uid(1), "a", bad)).rejects.toMatchObject({ status: 400 });
     }
   });
 
   it("see what they have done", async () => {
-    expect(await recordOf(uid(1))).toEqual({ days: 0, laws: 0, reigns: 0 });
-    await judged(await rival(1), 3, 0);
+    expect(await recordOf(uid(1))).toEqual({ days: 0, wins: 0, reigns: 0 });
+    await judged(await finished(1, 2), 3, 0);
     t += DAY_MS;
     await getState(null);
-    await writeLaw(uid(1), "Second law.");
-    t += DAY_MS;
-    await getState(null);
-    expect(await recordOf(uid(1))).toEqual({ days: 3, laws: 2, reigns: 1 });
+    expect(await recordOf(uid(1))).toMatchObject({ wins: 1, reigns: 1 });
   });
 });
 
 describe("sharing and stats", () => {
-  it("shares the law and the question, never the split", async () => {
+  it("shares the question, never who is ahead", async () => {
     await reignOf1("rebel", "rebel", "obey");
     expect(shareToday(await getState(uid(2)))).toMatchObject({ text: "Today’s law in Memeostan: “Naps are mandatory.” Obey or rebel?", path: `/?d=${day()}` });
     expect(shareToday(await getState(uid(1))).text).toBe("I rule Memeostan today. My law: “Naps are mandatory.” Obey or rebel?");
-    const id = await rival(2, "Socks are optional.");
-    expect(shareLaw((await getLaw(id, uid(2)))!)).toEqual({ text: "My law for Memeostan: “Socks are optional.” Obey or rebel?", path: `/l/${id}`, lawId: id });
+    const id = await finished(2, 4);
+    await judged(id, 3, 0);
+    expect(shareFight((await getFight(id, uid(2)))!)).toEqual({
+      text: `${await nameOf(2)} and ${await nameOf(4)} argue in Memeostan: “Naps are mandatory.” Who won?`, path: `/a/${id}`, id,
+    });
   });
 
-  it("counts visitors, voters, judges, writers, repliers and shares per day", async () => {
+  it("counts visitors, voters, arguers, judges and shares per day", async () => {
     const visit = (ip: string) => gameRoute(new Request("http://x/api/game", { headers: { "x-forwarded-for": ip } }));
     await crown(uid(99)); // so that nobody below is drawn for an empty throne
     await visit("1.1.1.1");
@@ -867,17 +1055,14 @@ describe("sharing and stats", () => {
     await cast(3, "obey");
     t += DAY_MS;
     await Promise.all([visit("1.1.1.1"), visit("1.1.1.1"), visit("2.2.2.2")]);
-    const id = await rival(1);
-    await cast(2, "obey");
+    const id = await finished(1, 2);
     await cast(3, "rebel");
-    await judge(uid(2), "a", id, "obey");
-    await judge(uid(2), "a", fillerId(fillerFor(day())[0]), "obey").catch(() => {});
-    await reply(uid(2), "a", id, "Yes.");
+    await judge(uid(3), "a", id, "a");
     for (const what of [id, id, undefined, undefined]) await recordShare("a", what);
     await expect(recordShare("a", "nope")).rejects.toMatchObject({ status: 404 });
     const days = await dailyStats();
     expect(days).toHaveLength(14);
-    expect(days[0]).toEqual({ day: day(), visitors: 2, voters: 3, returningVoters: 2, judges: 1, writers: 1, repliers: 1, shares: 2 });
+    expect(days[0]).toEqual({ day: day(), visitors: 2, voters: 3, returningVoters: 2, arguers: 2, judges: 1, shares: 2 });
     expect(days[1]).toMatchObject({ visitors: 1, voters: 2, returningVoters: 0 });
   });
 });
@@ -892,7 +1077,7 @@ describe("routes", () => {
       headers: { "content-type": "application/json", ...headers },
     }));
 
-  it("makes an httpOnly identity on the first vote, or the first judgment on a shared law", async () => {
+  it("makes an httpOnly identity on the first vote, or the first verdict on a shared argument", async () => {
     const res = await send(voteRoute, { side: "rebel" }, from);
     expect(res.status).toBe(200);
     expect(res.headers.get("set-cookie")).toMatch(/^mm_uid=[a-f0-9]{32}; .*HttpOnly; SameSite=Lax/);
@@ -900,7 +1085,7 @@ describe("routes", () => {
     const cookie = res.headers.get("set-cookie")!.split(";")[0];
     const again = await send(voteRoute, { side: "rebel" }, { ...from, cookie });
     expect([again.status, again.headers.get("set-cookie")]).toEqual([409, null]);
-    const first = await send(judgeRoute, { lawId: await rival(1), side: "obey" }, from);
+    const first = await send(judgeRoute, { id: await finished(1, 2), pick: "a" }, from);
     expect(first.headers.get("set-cookie")).toMatch(/^mm_uid=/);
   });
 
@@ -911,7 +1096,7 @@ describe("routes", () => {
     expect((await send(voteRoute, "x".repeat(5000))).status).toBe(413);
     expect((await send(voteRoute, "{}", { "content-type": "text/plain" })).status).toBe(415);
     expect((await send(voteRoute, "null")).status).toBe(400);
-    expect((await send(judgeRoute, { lawId: { $ne: null }, side: "obey" })).status).toBe(404);
+    expect((await send(judgeRoute, { id: { $ne: null }, pick: "a" })).status).toBe(404);
   });
 
   it("disables admin without a key and checks it with one", async () => {
@@ -921,11 +1106,11 @@ describe("routes", () => {
     process.env.ADMIN_KEY = "sesame";
     expect((await call({ op: "crown" }, "wrong")).status).toBe(403);
     expect((await (await call({ op: "crown" }, "sesame")).json()).state.me.isRuler).toBe(true);
-    const id = await rival(1);
-    await report(uid(2), "a", "law", id);
+    const id = await finished(1, 2);
+    await report(uid(3), "a", "fight", id);
     expect((await (await call({ op: "reported" }, "sesame")).json()).items).toMatchObject([{ id, status: "visible" }]);
-    expect((await (await call({ op: "delete", kind: "law", id }, "sesame")).json()).items).toEqual([]);
-    expect((await call({ op: "restore", kind: "law", id }, "sesame")).status).toBe(404);
+    expect((await (await call({ op: "delete", kind: "fight", id }, "sesame")).json()).items).toEqual([]);
+    expect((await call({ op: "restore", kind: "fight", id }, "sesame")).status).toBe(404);
     expect((await call({ op: "stats" }, "sesame")).status).toBe(200);
     delete process.env.ADMIN_KEY;
   });

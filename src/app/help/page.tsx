@@ -3,29 +3,33 @@ import Link from "next/link";
 
 export const metadata: Metadata = {
   title: "How to play Memeostan",
-  description: "One law a day. Obey or rebel? The rules in one minute.",
+  description: "Pick a side, argue with a stranger, win the throne. The rules in one minute.",
 };
 
 const RULES: [string, string[]][] = [
   ["The game", [
-    "Memeostan is a country where nobody knows who you are in real life.",
-    "The ruler makes one law a day. Everyone votes: obey or rebel. One tap, and your vote is final.",
-    "It's a vote. Nobody checks if you obey.",
-    "After voting, judge other people's laws the same way, one card at a time. You see what others made of each one.",
+    "Pick a side on today’s silly law: obey or rebel. One tap, and your vote is final. Nobody checks if you obey.",
+    "Argue with someone who picked the other side, three lines each. If they are away, they can answer later the same day, and a notice brings you back.",
+    "The country decides who won. While you wait, judge other people’s arguments: read, then tap the winner.",
+    "Want more? Pick another fight. There are five side topics a day, and you choose your side on each.",
+  ]],
+  ["Win an argument", [
+    "It ends after three lines each, or after 30 minutes of silence if both of you have spoken. Then at least 3 judges and a majority decide.",
+    "“You win this one” gives the other the win at once. You can also just leave: then nobody wins.",
+    "Wins count for the day, one for each person you beat. 1 win makes you a Troublemaker, 2 an Orator, 4 a Minister. The rebel with the most is heir to the throne.",
   ]],
   ["Win the throne", [
-    "After voting you can write one law a day: the one you would make. It goes to the front of everyone's stack, and you hear what they think while you play.",
     "If more people rebel than obey, the ruler is out. A tie, or fewer than 3 votes, and the ruler stays.",
-    "Then the best liked law of the day becomes the new law, and its writer the new ruler. It needs at least 3 judgments. Being liked by many counts for more than being liked by a few.",
-    "If no law is good enough, a random voter takes the throne and starts with a law from the palace.",
-    "The ruler writes tomorrow's law every day. No law, and they fall asleep and lose the throne.",
+    "Then the rebel who won the most arguments that day rules. On a tie, the one with the larger share of the judges, then whoever got there first.",
+    "The ruler writes tomorrow’s law every day. No law, and they fall asleep and lose the throne. Then the best arguer of all voters takes it, rebel or not. The same goes for an empty throne.",
+    "If none of them won an argument, a random voter rules. A new ruler starts under a law from the palace, so nobody can vote them out on the first day.",
   ]],
-  ["Laws and replies", [
-    "Keep it silly. No politics, religion, real people or groups. No slurs.",
-    "Laws marked Palace come from the game itself. They can never win.",
-    "Send the writer 😂, 👑 or 🍅: they see your Memeostan name. Your Obey or Rebel stays anonymous.",
-    "Replies are public. There are no private messages.",
+  ["Be nice, be silly", [
+    "Everything you write is public, next to your Memeostan name. There are no private messages.",
+    "No politics, religion, real people or groups. No slurs, links, handles or phone numbers.",
+    "Don’t want to meet someone again? Tap “Don’t match me with them”.",
     "See something bad? Tap Report. What 3 different people report is hidden.",
+    "Everyone you meet is a real visitor. There are no bots.",
   ]],
   ["Good to know", [
     "The day ends at 00:00 UTC, which is 5:30 AM in India. Come back after that to see who rules.",

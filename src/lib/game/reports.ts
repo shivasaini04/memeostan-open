@@ -4,34 +4,30 @@ import { limit } from "./cast";
 import { gameDb, isDuplicate, type ReportKind } from "./db";
 import { GameError } from "./errors";
 import { palaceLaw } from "./laws";
-import { today } from "./throne";
+import { forgetRace } from "./standings";
 import { now } from "./time";
 
 const HIDE_AT = 3; // different citizens, each on a different network
 
-/** The law in force may have come from the stack; then both are the same thing. */
-async function target(kind: unknown, id: unknown): Promise<{ kind: ReportKind; id: string }> {
-  if ((kind !== "law" && kind !== "reply" && kind !== "today") || typeof id !== "string") throw new GameError(400, "Report what?");
-  const d = await today();
-  return kind === "law" && id === d.lawId ? { kind: "today", id: d._id } : { kind, id };
+function target(kind: unknown, id: unknown): { kind: ReportKind; id: string } {
+  if ((kind !== "fight" && kind !== "today") || typeof id !== "string") throw new GameError(400, "Report what?");
+  return { kind, id };
 }
 
-/** Whoever wrote it, if it is something that can be reported. */
-async function author({ kind, id }: { kind: ReportKind; id: string }): Promise<string | null> {
-  const { rivals, replies, throne } = await gameDb();
-  if (kind === "reply") return (await replies.findOne({ _id: id, hidden: { $ne: true } }))?.uid ?? null;
-  if (kind === "law") return (await rivals.findOne({ _id: id, hidden: { $ne: true }, day: { $type: "string" } }))?.uid ?? null;
-  const d = await throne.findOne({ _id: id, lawBy: { $ne: null } }); // palace laws cannot be reported
-  return d && (d.lawUid ?? "unknown");
+/** Whether this citizen may report it: it is there, and not all of it is theirs. */
+async function check({ kind, id }: { kind: ReportKind; id: string }, uid: string): Promise<void> {
+  const { fights, throne } = await gameDb();
+  const f = kind === "fight" ? await fights.findOne({ _id: id, hidden: { $ne: true } }) : null;
+  const d = kind === "today" ? await throne.findOne({ _id: id, lawBy: { $ne: null } }) : null; // palace laws cannot be reported
+  if (!f && !d) throw new GameError(404, "That is gone already.");
+  if (d?.lawUid === uid || (f?.a === uid && !f.b)) throw new GameError(403, "You wrote that.");
 }
 
 export async function report(uid: string, ip: string, kindOf: unknown, idOf: unknown): Promise<void> {
-  const it = await target(kindOf, idOf);
-  const by = await author(it);
-  if (!by) throw new GameError(404, "That is gone already.");
-  if (by === uid) throw new GameError(403, "You wrote that.");
+  const it = target(kindOf, idOf);
+  await check(it, uid);
   await limit(`report:${ip}`, 30);
-  const { reports, rivals, replies, throne } = await gameDb();
+  const { reports, fights, throne } = await gameDb();
   try {
     await reports.insertOne({ _id: `${it.kind}:${it.id}:${uid}`, kind: it.kind, item: it.id, uid, ip, at: now() });
   } catch (err) {
@@ -42,8 +38,8 @@ export async function report(uid: string, ip: string, kindOf: unknown, idOf: unk
   if ((await reports.distinct("ip", { kind: it.kind, item: it.id })).length < HIDE_AT) return;
   const open = { _id: it.id, cleared: { $ne: true } };
   if (it.kind === "today") await throne.updateOne(open, { $set: { flagged: true } });
-  else if (it.kind === "law") await rivals.updateOne(open, { $set: { hidden: true } });
-  else await replies.updateOne(open, { $set: { hidden: true } });
+  else await fights.updateOne(open, { $set: { hidden: true } });
+  forgetRace();
 }
 
 export interface Reported {
@@ -58,7 +54,7 @@ export interface Reported {
 
 /** Everything reported and not deleted, most reported first. */
 export async function listReported(): Promise<Reported[]> {
-  const { reports, rivals, replies, throne } = await gameDb();
+  const { reports, fights, throne } = await gameDb();
   const rows = await reports
     .aggregate<{ _id: { kind: ReportKind; item: string }; n: number; ips: string[] }>([
       { $group: { _id: { kind: "$kind", item: "$item" }, n: { $sum: 1 }, ips: { $addToSet: "$ip" } } },
@@ -73,8 +69,8 @@ export async function listReported(): Promise<Reported[]> {
         const d = await throne.findOne({ _id: id });
         return d && { ...common, text: d.law, status: d.flagged ? "flagged" : "visible", cleared: !!d.cleared };
       }
-      const doc = kind === "law" ? await rivals.findOne({ _id: id }) : await replies.findOne({ _id: id });
-      return doc && { ...common, text: doc.text, status: doc.hidden ? "hidden" : "visible", cleared: !!doc.cleared };
+      const doc = await fights.findOne({ _id: id, deleted: { $ne: true } });
+      return doc && { ...common, text: doc.lines.map((l) => l.text).join(" / "), status: doc.hidden ? "hidden" : "visible", cleared: !!doc.cleared };
     }),
   );
   return items.filter((item) => item !== null);
@@ -82,38 +78,32 @@ export async function listReported(): Promise<Reported[]> {
 
 /** Admin: back for everyone, and reports can no longer hide it. */
 export async function restore(kindOf: unknown, idOf: unknown): Promise<void> {
-  const { kind, id } = await target(kindOf, idOf);
-  const { rivals, replies, throne } = await gameDb();
-  const back = { $set: { cleared: true }, $unset: { hidden: "" as const } };
+  const { kind, id } = target(kindOf, idOf);
+  const { fights, throne } = await gameDb();
   const { matchedCount } =
     kind === "today"
       ? await throne.updateOne({ _id: id }, { $set: { cleared: true }, $unset: { flagged: "" } })
-      : kind === "law"
-        ? await rivals.updateOne({ _id: id, deleted: { $ne: true } }, back)
-        : await replies.updateOne({ _id: id }, back);
+      : await fights.updateOne({ _id: id, deleted: { $ne: true } }, { $set: { cleared: true }, $unset: { hidden: "" } });
   if (!matchedCount) throw new GameError(404, "No such item.");
+  forgetRace();
 }
 
 /**
- * Admin: gone for good. A rival law leaves an empty, hidden record, so its writer
- * cannot simply post again the same day. A law in force is replaced by a palace law;
- * the votes stay, but the ruler is no longer at stake for it.
+ * Admin: gone for good. An argument leaves an empty, hidden record that counts for
+ * nothing. A law in force is replaced by a palace law; the votes stay, but the ruler is
+ * no longer at stake for it.
  */
 export async function remove(kindOf: unknown, idOf: unknown): Promise<void> {
-  const { rivals, replies, reactions, reports, throne } = await gameDb();
-  const it = await target(kindOf, idOf);
-  let found = 0;
-  const lawId = it.kind === "today" ? (await throne.findOne({ _id: it.id }))?.lawId : it.kind === "law" ? it.id : null;
-  if (it.kind === "reply") found = (await replies.deleteOne({ _id: it.id })).deletedCount;
-  if (it.kind === "today") {
-    const update = { $set: { law: palaceLaw(it.id), lawBy: null, lawUid: null }, $unset: { lawId: "", flagged: "" } } as const;
-    found = (await throne.updateOne({ _id: it.id, lawBy: { $ne: null } }, update)).matchedCount;
-  }
-  if (lawId) {
-    const gone = { $set: { hidden: true, deleted: true, text: "", key: `deleted:${lawId}` } };
-    found += (await rivals.updateOne({ _id: lawId, day: { $type: "string" } }, gone)).matchedCount;
-    await Promise.all([replies.deleteMany({ lawId }), reactions.deleteMany({ lawId })]);
-  }
-  if (!found) throw new GameError(404, "No such item.");
-  await reports.deleteMany({ $or: [{ kind: it.kind, item: it.id }, { kind: "law", item: lawId ?? "" }] });
+  const { kind, id } = target(kindOf, idOf);
+  const { fights, reactions, reports, throne } = await gameDb();
+  const { matchedCount } =
+    kind === "today"
+      ? await throne.updateOne({ _id: id, lawBy: { $ne: null } }, { $set: { law: palaceLaw(id), lawBy: null, lawUid: null }, $unset: { flagged: "" } })
+      : await fights.updateOne(
+          { _id: id, deleted: { $ne: true } },
+          { $set: { hidden: true, deleted: true, lines: [], status: "over", touched: now() }, $unset: { winner: "", winnerUid: "", loserUid: "" } },
+        );
+  if (!matchedCount) throw new GameError(404, "No such item.");
+  await Promise.all([reports.deleteMany({ kind, item: id }), reactions.deleteMany({ fightId: id })]);
+  forgetRace();
 }

@@ -9,7 +9,7 @@ const SLURS = [
   "chinki", "chamar", "bhangi", "chuhra", "katua",
 ];
 
-/** Refused in laws only: swearing is fine in a reply, not as the law of the land. */
+/** Refused in laws only: swearing is fine in an argument, not as the law of the land. */
 const ABUSIVE = [
   "fag", "chink", "spic", "coon", "dyke", "hijra", "fuck", "fucker", "fucking", "motherfucker",
   "shit", "bitch", "cunt", "asshole", "bastard", "dick", "cock", "pussy", "penis", "vagina",
@@ -53,3 +53,17 @@ function readings(text: string): string[] {
 
 export const hasSlur = (text: string) => readings(text).some((w) => slur.test(w));
 export const isAbusive = (text: string) => readings(text).some((w) => abusive.test(w));
+
+/** A link, an address, a handle or a phone number: ways to reach someone in real life. */
+export function hasContact(text: string): boolean {
+  const s = text.normalize("NFKC").replace(/\p{Default_Ignorable_Code_Point}/gu, "");
+  return (
+    /https?:|\bwww\./i.test(s) ||
+    /[\p{L}\d-]\.(?:com|net|org|info|xyz|app|dev|link|site|online|shop)\b/iu.test(s) ||
+    /[\p{L}\d-]\.(?:in|io|me|co|uk|us|gg|ly|tv|ru|de|fr)\b/u.test(s) || // lower case only: "I obey.In silence"
+    /\bdot ?com\b/i.test(s) ||
+    /@ ?[\p{L}_]/u.test(s) ||
+    /(?:\p{Nd}[\s().+-]*){8}/u.test(s) ||
+    /\b(?:insta|instagram|ig|snap|snapchat|telegram|whatsapp|discord) ?[:=]/i.test(s)
+  );
+}

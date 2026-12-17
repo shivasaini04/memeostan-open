@@ -1,10 +1,12 @@
 // What happened on the throne, in words. All of it comes from the g_throne documents.
 
-import { gameDb, type RivalDoc, type ThroneDoc } from "./db";
-import { percent, strangers, tally } from "./score";
+import { gameDb, type ThroneDoc } from "./db";
+import { percent } from "./score";
 
-/** How yesterday ended, and what people made of the viewer's own law, or null. */
-export function yesterday(d: ThroneDoc, uid: string | null, own: RivalDoc | null): string | null {
+const wonSome = (n: number) => `won ${n} ${n === 1 ? "argument" : "arguments"}`;
+
+/** How yesterday ended, for someone who won so many arguments then; or null. */
+export function yesterday(d: ThroneDoc, uid: string | null, wins: number): string | null {
   const { last } = d;
   if (!last) return null;
   const votes = last.obey + last.rebel;
@@ -22,13 +24,10 @@ export function yesterday(d: ThroneDoc, uid: string | null, own: RivalDoc | null
   if (last.end === "revolt" || last.end === "asleep" || last.end === "drawn") {
     if (!last.nextUid) next = "The throne is empty.";
     else if (last.nextUid !== d.rulerUid) next = `${last.next} took the throne.`; // an admin crowned someone since
-    else if (last.nextUid === uid) next = last.byLaw ? "Your law won, so you rule now." : "You rule now.";
-    else next = last.byLaw ? `${last.next} wrote the best rival law and rules now.` : `${last.next} rules now.`;
+    else if (last.nextUid === uid) next = last.wins ? `You ${wonSome(last.wins)}, so you rule now.` : "You were drawn from the voters, so you rule now.";
+    else next = last.wins ? `${last.next} ${wonSome(last.wins)} and rules now.` : `${last.next} rules now.`;
   }
-  let mine = "";
-  if (own && !own.hidden && own.judged) {
-    mine = `${strangers(own.judged)} judged your law: ${tally(own)}.`;
-  }
+  const mine = wins && last.nextUid !== uid ? `You ${wonSome(wins)}.` : "";
   return [votes ? `${percent(last).rebel}% rebelled.` : "Nobody voted.", what, next, mine].filter(Boolean).join(" ");
 }
 
@@ -46,8 +45,8 @@ export async function history(): Promise<string[]> {
       const { last } = d;
       if (d.crowned) lines.push(`${d.rulerName} was crowned by the palace.`);
       const heir = last?.nextUid
-        ? last.byLaw
-          ? `${last.next} had the best rival law and took over.`
+        ? last.wins
+          ? `${last.next} ${wonSome(last.wins)} and took over.`
           : `${last.next} was drawn from the voters.` : "Nobody had voted, so the throne was empty.";
       if (last?.end === "revolt") lines.push(`Rebels threw out ${last.ruler} with ${percent(last).rebel}%. ${heir}`);
       if (last?.end === "asleep") lines.push(`${last.ruler} fell asleep and wrote no law. ${heir}`);

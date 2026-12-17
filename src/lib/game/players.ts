@@ -26,11 +26,17 @@ export async function ensurePlayer(uid: string): Promise<PlayerDoc> {
 }
 
 /** Current names and faces, so a change shows everywhere at once. */
-export async function people(uids: (string | null)[]): Promise<(uid: string, stored?: string) => { name: string; face: string }> {
+export async function people(uids: (string | null | undefined)[]): Promise<(uid: string, stored?: string) => { name: string; face: string; seen: number }> {
   const { players } = await gameDb();
-  const docs = await players.find({ _id: { $in: [...new Set(uids)].filter((u) => u !== null) } }).toArray();
+  const docs = await players.find({ _id: { $in: [...new Set(uids)].filter((u) => typeof u === "string") } }).toArray();
   const known = new Map(docs.map((p) => [p._id, p]));
-  return (uid, stored = "A citizen") => ({ name: known.get(uid)?.name ?? stored, face: faceOf(uid, known.get(uid)?.face) });
+  return (uid, stored = "A citizen") => ({ name: known.get(uid)?.name ?? stored, face: faceOf(uid, known.get(uid)?.face), seen: known.get(uid)?.seen ?? 0 });
+}
+
+/** Their screen is on. Stored at most every few seconds. */
+export async function here(uid: string): Promise<void> {
+  const { players } = await gameDb();
+  await players.updateOne({ _id: uid, $or: [{ seen: { $exists: false } }, { seen: { $lt: now() - 3000 } }] }, { $set: { seen: now() } });
 }
 
 export async function changeMe(uid: string, ip: string, change: { face?: unknown; newName?: unknown }): Promise<void> {
@@ -44,17 +50,16 @@ export async function changeMe(uid: string, ip: string, change: { face?: unknown
 }
 
 export async function recordOf(uid: string | null): Promise<CitizenRecord> {
-  const { players, rivals, laws, throne } = await gameDb();
+  const { players, fights, throne } = await gameDb();
   const player = uid ? await players.findOne({ _id: uid }) : null;
-  if (!uid || !player) return { days: 0, laws: 0, reigns: 0 };
-  const [asRival, asRuler, reigns] = await Promise.all([
-    rivals.countDocuments({ uid }),
-    laws.countDocuments({ uid }),
+  if (!uid || !player) return { days: 0, wins: 0, reigns: 0 };
+  const [wins, reigns] = await Promise.all([
+    fights.countDocuments({ winnerUid: uid, hidden: { $ne: true } }),
     throne.distinct("since", { rulerUid: uid }),
   ]);
   return {
     days: (startOf(dayOf(now())) - startOf(dayOf(player.createdAt))) / DAY_MS + 1,
-    laws: asRival + asRuler,
+    wins,
     reigns: reigns.length,
   };
 }

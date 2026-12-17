@@ -19,10 +19,9 @@ export interface DayStats {
   visitors: number; // distinct hashed IPs that loaded the game
   voters: number;
   returningVoters: number; // voters who had also voted on an earlier day
-  judges: number; // citizens who judged at least one law in the stack
-  writers: number; // citizens who wrote a rival law
-  repliers: number;
-  shares: number; // share button presses, once per IP for each law
+  arguers: number; // citizens who wrote at least one line
+  judges: number; // citizens who judged at least one argument
+  shares: number; // share button presses, once per IP for each argument
 }
 
 /** The last 14 UTC days, newest first. */
@@ -41,9 +40,8 @@ export async function dailyStats(): Promise<DayStats[]> {
       visitors: of("visit").length,
       voters: of("vote").length,
       returningVoters: of("vote").filter((v) => firstVote.get(v.who)! < day).length,
+      arguers: of("argue").length,
       judges: of("judge").length,
-      writers: of("law").length,
-      repliers: of("reply").length,
       shares: of("share").length,
     };
   });

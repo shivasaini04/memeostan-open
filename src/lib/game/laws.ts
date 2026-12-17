@@ -1,7 +1,9 @@
 // Laws: what the ruler may write, and what the palace says when nobody does.
 
+import { GameError } from "./errors";
 import { cleanText, isBlank } from "./text";
 import { DAY_MS, startOf } from "./time";
+import { hasContact, isAbusive } from "./words";
 
 /** Small things people really argue about. No politics, faith, sex, caste, nation or real people. */
 export const PREPARED: string[] = [
@@ -64,4 +66,13 @@ export function parseLaw(input: unknown): string | null {
   const text = cleanText(input);
   const length = [...text].length;
   return length >= 3 && length <= 120 && !isBlank(text) ? text : null;
+}
+
+/** A law as a ruler may make it. */
+export function checkLaw(input: unknown): string {
+  const text = parseLaw(input);
+  if (!text) throw new GameError(400, "A law is one line of 3 to 120 characters.");
+  if (isAbusive(text)) throw new GameError(400, "Not even in Memeostan. Try other words.");
+  if (hasContact(text)) throw new GameError(400, "No links, handles or numbers in a law.");
+  return text;
 }

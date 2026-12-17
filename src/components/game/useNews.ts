@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
+import { NEWS_POLL_MS } from "@/lib/game/timing";
 import type { News } from "@/lib/game/types";
 import { api } from "./client";
 
-const POLL_MS = 4000;
 const KEY = "memeostan-news"; // up to when this browser has seen the news
 
 const read = () => {
@@ -46,7 +46,7 @@ export function useNews(on: boolean, start: number, tell: (news: News) => void) 
       }
     };
     void ask();
-    const timer = setInterval(ask, POLL_MS);
+    const timer = setInterval(ask, NEWS_POLL_MS);
     document.addEventListener("visibilitychange", ask);
     return () => {
       clearInterval(timer);

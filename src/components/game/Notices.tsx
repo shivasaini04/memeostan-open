@@ -6,35 +6,29 @@ import Face from "./Face";
 
 const SHOW_MS = 4500;
 
-/** News from others, or a plain message from the game itself. */
-export type Notice = NewsItem | { id: string; kind: "note"; text: string };
+const topic = (n: NewsItem) => (n.kind === "reaction" ? `reaction ${n.fight}` : n.id);
 
-const topic = (n: Notice) => (n.kind === "note" ? n.id : `${n.kind} ${n.law.id}`);
-
-/** One line for everything of one kind that came in together. */
-function line(group: Notice[]): string {
-  const [first] = group;
-  const n = group.length;
-  if (first.kind === "note") return first.text;
-  if (first.kind === "verdict") {
-    const obey = group.filter((g) => g.kind === "verdict" && g.side === "obey").length;
-    if (n > 1) return `${n} new verdicts on your law: ${obey === n ? "all obey" : obey ? `${obey} obey, ${n - obey} rebel` : "all rebel"}`;
-    return obey ? "A stranger would obey your law" : "A stranger rebelled against your law";
+/** One line for each piece of news; reactions to one argument that came in together share one. */
+function line(group: NewsItem[]): string {
+  const [{ kind, who, text, result, title }] = group;
+  const now = title ? ` ${title === "Heir to the throne" ? "You are next in line for the throne." : title === "Ruler" ? "" : `You are ${/^[AO]/.test(title) ? "an" : "a"} ${title}.`}` : "";
+  if (kind === "answer") return `${who.name} answered you: “${text}”`;
+  if (kind === "judging") return `The country is judging your argument with ${who.name}.`;
+  if (kind === "conceded") return `${who.name} says: you win this one!${now}`;
+  if (kind === "left") return `${who.name} left the argument.`;
+  if (kind === "result") {
+    const count = `${result!.votes} of ${result!.judged} judges`;
+    return result!.won ? `You won: ${count}.${now}` : `${who.name} won: ${count}.`;
   }
-  const name = first.who!.name;
-  if (first.kind === "reaction") {
-    const emojis = [...new Set(group.map((g) => (g.kind === "reaction" ? g.emoji : "")))].join(" ");
-    return n > 1 ? `${name} and ${n - 1} more sent ${emojis}` : `${name} sent ${emojis}`;
-  }
-  if (n > 1) return first.law.mine ? `${n} new replies to your law` : `${n} new replies where you replied`;
-  return `${name} ${first.law.mine ? "replied" : "replied after you"}: “${first.text}”`;
+  const emojis = [...new Set(group.map((g) => g.emoji))].join(" ");
+  return group.length > 1 ? `${who.name} and ${group.length - 1} more sent ${emojis}` : `${who.name} sent ${emojis}`;
 }
 
-type Props = { waiting: Notice[]; onTake: (taken: Notice[]) => void; onOpen: (law: NewsItem["law"]) => void };
+type Props = { waiting: NewsItem[]; onTake: (taken: NewsItem[]) => void; onOpen: (news: NewsItem) => void };
 
 /** Drops in at the top of the screen, one at a time, wherever the reader has scrolled. */
 export default function Notices({ waiting, onTake, onOpen }: Props) {
-  const [shown, setShown] = useState<Notice[] | null>(null);
+  const [shown, setShown] = useState<NewsItem[] | null>(null);
 
   useEffect(() => {
     if (shown || !waiting.length) return;
@@ -55,13 +49,13 @@ export default function Notices({ waiting, onTake, onOpen }: Props) {
       {first && (
         <button
           key={first.id}
-          className="notice"
+          className={`notice ${first.result?.won || first.kind === "conceded" ? "good" : ""}`}
           onClick={() => {
             setShown(null);
-            if (first.kind !== "note") onOpen(first.law);
+            onOpen(first);
           }}
         >
-          {first.kind !== "note" && first.who && <Face face={first.who.face} size={32} />}
+          <Face face={first.who.face} size={32} />
           <span>{line(shown)}</span>
         </button>
       )}

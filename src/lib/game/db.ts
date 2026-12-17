@@ -2,13 +2,14 @@
 
 import type { Binary, Db } from "mongodb";
 import { connectToDatabase } from "../mongodb";
-import type { Reaction, Side } from "./types";
+import type { Reaction, Seat, Side } from "./types";
 
 export interface PlayerDoc {
   _id: string; // the cookie uid; never sent to other players
   name: string;
   createdAt: number;
   face?: string; // only if they picked one; see faceOf()
+  seen?: number; // when their screen last asked for news
 }
 /** From when Memeostan ran on memes. Only read, so that their links still open. */
 export interface MemeDoc {
@@ -35,48 +36,60 @@ export interface BallotDoc {
   side: Side;
   at: number;
 }
-/** A law in the stack. Citizens' laws have a day; palace laws do not, and can never win. */
-export interface RivalDoc {
+/** An argument. `a` opened it, and `b` answered from the other side. */
+export interface FightDoc {
   _id: string;
-  uid: string; // "palace" for palace laws
-  text: string;
-  at: number;
-  day?: string; // one per citizen and day
-  key?: string; // folded text: no two the same on one day
+  day: string;
+  topic: string;
+  law: string; // the topic's text
+  a: string; // uids
+  b?: string;
+  aSide: Side;
+  lines: { by: Seat; text: string; at: number }[];
+  turn: Seat;
+  status: "waiting" | "open" | "over";
+  last: number; // when the last line was written
+  touched: number; // when anything changed
+  heldBy?: string; // shown to this citizen, who may answer first
+  heldUntil?: number;
+  typing?: Partial<Record<Seat, number>>;
+  end?: "full" | "silence" | "conceded" | "left";
+  endedBy?: Seat; // who conceded or left
+  endedAt?: number;
   judged: number;
-  obey: number;
-  hidden?: boolean; // by reports or an admin: shown nowhere, cannot win
-  deleted?: boolean; // by an admin, for good; the text is gone
+  forA: number;
+  winner?: Seat;
+  winnerUid?: string;
+  loserUid?: string;
+  wonAt?: number;
+  hidden?: boolean; // by reports or an admin: shown nowhere, counts for nothing
+  deleted?: boolean; // by an admin, for good; the lines are gone
   cleared?: boolean; // restored by an admin: reports no longer hide it
 }
-/** One citizen's judgment of a law in the stack. */
-export interface JudgmentDoc {
-  _id: string; // `${lawId}:${uid}`
-  lawId: string;
+/** Who won, says one citizen. */
+export interface VerdictDoc {
+  _id: string; // `${fightId}:${uid}`
+  fightId: string;
   uid: string;
   ip: string;
-  slot: number; // unique per law and IP
-  side: Side;
+  slot: number; // unique per argument and IP
+  pick: Seat;
   at: number;
 }
-/** One citizen's reaction to another's law; a new one replaces it. */
+/** One citizen's reaction to an argument; a new one replaces it. */
 export interface ReactionDoc {
-  _id: string; // `${lawId}:${uid}`
-  lawId: string;
+  _id: string; // `${fightId}:${uid}`
+  fightId: string;
   uid: string;
   emoji: Reaction;
   at: number;
 }
-export interface ReplyDoc {
-  _id: string;
-  lawId: string;
-  uid: string;
-  text: string;
-  at: number;
-  hidden?: boolean;
-  cleared?: boolean;
+/** Two citizens who are never matched again. */
+export interface BlockDoc {
+  _id: string; // both uids, sorted
+  uids: string[];
 }
-export type ReportKind = "law" | "reply" | "today"; // today = the law in force, by day
+export type ReportKind = "fight" | "today"; // today = the law in force, by day
 export interface ReportDoc {
   _id: string; // `${kind}:${item}:${uid}`
   kind: ReportKind;
@@ -114,7 +127,6 @@ export interface ThroneDoc {
   law: string;
   lawBy: string | null; // null = the palace
   lawUid: string | null;
-  lawId?: string; // the rival law it was, if that is how it won
   flagged?: boolean; // reported by enough people for an admin to look at
   cleared?: boolean; // an admin has looked and it stays
   last?: {
@@ -124,7 +136,7 @@ export interface ThroneDoc {
     ruler: string;
     nextUid: string | null;
     next: string;
-    byLaw?: boolean; // the next ruler won with a rival law, not in the draw
+    wins?: number; // arguments the next ruler had won; missing = drawn at random
     // revolt, asleep: the ruler lost the throne. drawn: it was empty and someone got it.
     // held: the ruler survived a vote. few: only for lack of votes. safe: was not at stake.
     end: "revolt" | "asleep" | "drawn" | "held" | "few" | "safe";
@@ -133,7 +145,7 @@ export interface ThroneDoc {
 export interface StatDoc {
   _id: string; // `${day}:${kind}:${who}`
   day: string;
-  kind: "visit" | "vote" | "judge" | "law" | "reply" | "share" | "post"; // post: from the meme days
+  kind: "visit" | "vote" | "argue" | "judge" | "share" | "post"; // post: from the meme days
   who: string;
 }
 export interface RateDoc { _id: string; hits: { t: number; n: string }[] }
@@ -143,10 +155,10 @@ const collections = (db: Db) => ({
   memes: db.collection<MemeDoc>("g_memes"),
   images: db.collection<ImageDoc>("g_images"),
   upvotes: db.collection<{ memeId: string }>("g_votes"),
-  rivals: db.collection<RivalDoc>("g_rivals"),
-  judgments: db.collection<JudgmentDoc>("g_judgments"),
+  fights: db.collection<FightDoc>("g_fights"),
+  verdicts: db.collection<VerdictDoc>("g_verdicts"),
   reactions: db.collection<ReactionDoc>("g_reactions"),
-  replies: db.collection<ReplyDoc>("g_replies"),
+  blocks: db.collection<BlockDoc>("g_blocks"),
   reports: db.collection<ReportDoc>("g_reports"),
   ballots: db.collection<BallotDoc>("g_ballots"),
   laws: db.collection<LawDoc>("g_laws"),
@@ -165,17 +177,15 @@ export async function gameDb() {
     const indexes = Promise.all([
       c.ballots.createIndex({ day: 1, ip: 1, slot: 1 }, { unique: true }),
       c.ballots.createIndex({ day: 1, side: 1 }),
-      // Only citizens' laws have a day.
-      c.rivals.createIndex({ day: 1, uid: 1 }, { unique: true, partialFilterExpression: { day: { $type: "string" } } }),
-      c.rivals.createIndex({ day: 1, key: 1 }, { unique: true, partialFilterExpression: { day: { $type: "string" } } }),
-      c.rivals.createIndex({ uid: 1, at: -1 }),
-      c.rivals.createIndex({ day: 1, at: -1 }),
-      c.judgments.createIndex({ lawId: 1, ip: 1, slot: 1 }, { unique: true }),
-      c.judgments.createIndex({ uid: 1, at: -1 }),
-      c.judgments.createIndex({ lawId: 1, at: 1 }),
-      c.reactions.createIndex({ lawId: 1, at: 1 }),
-      c.replies.createIndex({ lawId: 1, at: 1 }),
-      c.replies.createIndex({ uid: 1, at: -1 }),
+      c.fights.createIndex({ day: 1, status: 1, topic: 1 }),
+      c.fights.createIndex({ status: 1, last: 1 }),
+      c.fights.createIndex({ a: 1, touched: -1 }),
+      c.fights.createIndex({ b: 1, touched: -1 }),
+      c.fights.createIndex({ winnerUid: 1 }, { sparse: true }),
+      c.verdicts.createIndex({ fightId: 1, ip: 1, slot: 1 }, { unique: true }),
+      c.verdicts.createIndex({ uid: 1, at: -1 }),
+      c.reactions.createIndex({ fightId: 1, at: 1 }),
+      c.blocks.createIndex({ uids: 1 }),
       c.reports.createIndex({ kind: 1, item: 1, ip: 1 }),
       c.reports.createIndex({ uid: 1, at: -1 }),
       c.stats.createIndex({ day: 1 }),

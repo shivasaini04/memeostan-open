@@ -9,7 +9,7 @@ import { useLocalTime } from "./useLocalTime";
 /** The first thing a ruler sees. On the day they win it fills the screen. */
 export default function CrownCard({ state, onState }: { state: GameState; onState: (s: GameState) => void }) {
   const { nextLaw, yesterday } = state;
-  const { day, atStake, mustWrite } = state.ruler!;
+  const { day, mustWrite } = state.ruler!;
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -40,9 +40,7 @@ export default function CrownCard({ state, onState }: { state: GameState; onStat
       <p className="crown-sub">
         {day > 1
           ? `Day ${day} of your rule.`
-          : atStake
-            ? "Your law won. All of Memeostan votes on it today."
-            : "You were picked, and nobody can vote you out today."}
+          : "Nobody can vote you out today."}
       </p>
       {yesterday && <p>Yesterday: {yesterday}</p>}
       {nextLaw ? (

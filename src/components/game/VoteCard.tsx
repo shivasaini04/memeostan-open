@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { GameState, Side } from "@/lib/game/types";
-import { post, shareToday } from "./client";
+import { buzz, post, shareToday } from "./client";
 import Face from "./Face";
 import ReportButton from "./ReportButton";
 import ShareButton from "./ShareButton";
@@ -16,7 +16,7 @@ function countdown(ms: number) {
 
 /** What can happen when voting ends. One text for everyone, whichever side they lean to. */
 function Stakes({ me, ruler }: GameState) {
-  const prize = "Vote either way: the best rival law takes the throne, and it could be yours.";
+  const prize = "Then argue with someone from the other side. Win, and you rise to the throne.";
   if (!ruler) return <p><strong>The throne is empty.</strong> {prize}</p>;
   if (me?.isRuler) return <p>You did not make this law, so nobody can vote you out today.</p>;
   if (ruler.atStake) return <p><strong>If rebels win today, {ruler.name} is out.</strong> {prize}</p>;
@@ -35,8 +35,10 @@ function Next({ law, me, ruler, nextLawAt }: GameState) {
   if (ruler && !ruler.atStake && !ruler.mustWrite) return <p>{ruler.name} is safe today. {back} for the next law.</p>;
   return (
     <p>
-      {ruler ? `If ${ruler.name} falls, the` : "The"} best rival law takes the throne, or a random voter if there is none.{" "}
-      {back} to see if it’s you.
+      {ruler?.atStake
+        ? `If rebels win, ${ruler.name} is out, and the rebel who won the most arguments rules.`
+        : ruler ? `If ${ruler.name} falls asleep, whoever won the most arguments rules.` : "Whoever wins the most arguments rules."}{" "}
+      {back} to see who rules.
     </p>
   );
 }
@@ -54,15 +56,31 @@ const Bar = ({ split, thin }: { split: NonNullable<GameState["split"]>; thin?: b
   </div>
 );
 
-/** Once voted, today's law is one slim line, so that the stack has the screen. */
-function Line({ state, focus, onOpen }: { state: GameState; focus: boolean; onOpen: () => void }) {
-  const button = useRef<HTMLButtonElement>(null);
+/** Right after the vote, at full size: the stamp, and how the country votes. */
+function Reveal({ state, focus }: { state: GameState; focus: boolean }) {
+  const heading = useRef<HTMLHeadingElement>(null);
   // The button that was tapped is gone, so move on to what replaced it.
   useEffect(() => {
-    if (focus) button.current?.focus({ preventScroll: true });
+    if (focus) heading.current?.focus({ preventScroll: true });
   }, [focus]);
+  const split = state.split!;
+  const vote = state.me?.vote;
   return (
-    <button ref={button} className="slim yellow today" aria-expanded={false} onClick={onOpen}>
+    <section className="card yellow reveal">
+      <p className="topic">{state.law.text}</p>
+      <div className="row">
+        {vote && <p className={`stamp ${vote}`}>{vote === "obey" ? "Obeyed" : "Rebelled"}</p>}
+        <h1 ref={heading} tabIndex={-1} className="result">{title(state)}</h1>
+      </div>
+      <Bar split={split} />
+    </section>
+  );
+}
+
+/** After that, today's law is one slim line. */
+function Line({ state, onOpen }: { state: GameState; onOpen: () => void }) {
+  return (
+    <button className="slim yellow today" aria-expanded={false} onClick={onOpen}>
       <span className="clip">{state.law.text}</span>
       <strong role="status">{title(state)}</strong>
       <Bar split={state.split!} thin />
@@ -89,7 +107,7 @@ function Result({ state }: { state: GameState }) {
   );
 }
 
-export default function VoteCard({ state, now, onState }: { state: GameState; now: number; onState: (s: GameState) => void }) {
+export default function VoteCard({ state, now, reveal, onState }: { state: GameState; now: number; reveal: boolean; onState: (s: GameState) => void }) {
   const { law, ruler, split } = state;
   const [busy, setBusy] = useState<Side | null>(null);
   const [justVoted, setJustVoted] = useState("");
@@ -102,6 +120,7 @@ export default function VoteCard({ state, now, onState }: { state: GameState; no
     try {
       onState((await post("/api/game/vote", { side })).state);
       setJustVoted(law.day);
+      buzz(side === "obey" ? 20 : [15, 40, 25]);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -110,7 +129,8 @@ export default function VoteCard({ state, now, onState }: { state: GameState; no
   }
 
   const clock = <time className="clock">{countdown(state.nextLawAt - now)}</time>;
-  if (split && !open) return <Line state={state} focus={justVoted === law.day} onOpen={() => setOpen(true)} />;
+  if (split && reveal) return <Reveal state={state} focus={justVoted === law.day} />;
+  if (split && !open) return <Line state={state} onOpen={() => setOpen(true)} />;
   return (
     <section className={`card yellow ${split ? "voted" : ""}`} aria-labelledby="law-title">
       <div className="byline">

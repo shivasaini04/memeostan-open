@@ -37,8 +37,3 @@ export function cleanText(s: string): string {
 }
 
 export const isBlank = (s: string) => !s.replace(/[\s\p{Default_Ignorable_Code_Point}\p{M}]/gu, "");
-
-/** Two texts with the same key are duplicates. */
-export function textKey(s: string): string {
-  return tokens(s).join(" ") || fold(s).replace(/\s+/g, "");
-}

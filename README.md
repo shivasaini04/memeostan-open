@@ -1,7 +1,7 @@
 # Memeostan
 
-**A country where nobody knows who you are in real life. The ruler makes one law a day, and everyone
-votes obey or rebel. If rebels win, the best rival law takes the throne. It could be yours.**
+**Pick a side on today's silly law. Argue with someone who picked the other side, three lines each.
+The country decides who won. Win, and you rise to the throne.**
 
 **[Play at memeostan.xyz](https://memeostan.xyz)** · no sign-up
 
@@ -10,12 +10,14 @@ votes obey or rebel. If rebels win, the best rival law takes the throne. It coul
 ## How it works
 
 - **One law a day, one tap.** Obey or rebel. The split is shown after you vote.
-- **Then the stack.** Judge strangers' laws with the same tap, see what others made of them, react and reply.
-- **Write your own law**, once a day. It reaches every open screen in seconds, and their verdicts drop in while you play.
-- **The ruler falls** when more people rebel than obey (3 votes or more). A tie keeps them.
-- **The best liked law wins:** it is tomorrow's law, and its writer is the new ruler. No good law? A random voter.
-- **The ruler writes** tomorrow's law. No law, and they fall asleep and lose the throne.
+- **Argue with a stranger** from the other side, three lines each, live or later the same day.
+- **The country judges.** Read an argument, tap the winner, see what the others think. 3 judges and a majority decide.
+- **Pick another fight:** five side topics a day besides the law.
+- **Wins bring titles** for the day: Troublemaker, Orator, Minister, Heir to the throne.
+- **The ruler falls** when more people rebel than obey (3 votes or more). The rebel with the most wins takes the throne and writes the next law.
+- **No law, no throne:** a ruler who writes nothing falls asleep.
 
+Everyone you meet is a real visitor: no bots, no invented numbers. Everything is public, there are no private messages.
 No passwords, emails or coins. A random cookie remembers your browser.
 No AI model is called at runtime.
 
@@ -40,6 +42,9 @@ For a demo day in full swing, set `MONGODB_URI=mongodb://127.0.0.1:27017/memeost
 | `ADMIN_KEY` | Enables the admin API; leave empty to disable it |
 | `MEMEOSTAN_IP_SALT` | Random secret for hashing visitor IPs |
 | `MEMEOSTAN_MIN_VOTES` | Votes needed in a day before a ruler can be voted out (default 3) |
+| `MEMEOSTAN_SILENCE_MINUTES` | An argument with no new line for this long is over (default 30) |
+| `MEMEOSTAN_HOLD_SECONDS` | How long a waiting line is kept for the person who was shown it (default 120) |
+| `MEMEOSTAN_LIVE_SECONDS` | How long after their last sign of life someone counts as "here now" (default 12) |
 
 ## Admin
 
@@ -48,23 +53,25 @@ For a demo day in full swing, set `MONGODB_URI=mongodb://127.0.0.1:27017/memeost
 | Body | Effect |
 | --- | --- |
 | `{"op":"crown"}` | Makes the calling browser the ruler. Vote first, then run it from that browser. |
-| `{"op":"stats"}` | Visitors, voters, returning voters, judges, writers, repliers and shares per day |
-| `{"op":"reported"}` | Reported laws and replies, with their `kind` and `id` |
-| `{"op":"delete","kind":"law","id":"…"}` | Deletes it for good. `kind` is `law`, `reply` or `today` (the law in force, which becomes a palace law) |
-| `{"op":"restore","kind":"law","id":"…"}` | Shows it again. Reports can no longer hide it |
+| `{"op":"stats"}` | Visitors, voters, returning voters, arguers, judges and shares per day |
+| `{"op":"reported"}` | Reported arguments and laws, with their `kind` and `id` |
+| `{"op":"delete","kind":"fight","id":"…"}` | Deletes it for good. `kind` is `fight` (an argument or a waiting line) or `today` (the law in force, which becomes a palace law) |
+| `{"op":"restore","kind":"fight","id":"…"}` | Shows it again. Reports can no longer hide it |
 | `{"op":"delete","memeId":"…"}` | Removes a meme from the first version of the game |
 
-Reports from 3 citizens on 3 networks hide a law or reply. The law in force is only flagged, so check `reported` daily.
+Reports from 3 citizens on 3 networks hide an argument or a waiting line. The law in force is only flagged, so check `reported` daily.
 
 ## Code
 
 | Path | What is there |
 | --- | --- |
 | `src/app/page.tsx`, `src/components/game/` | The one screen |
-| `src/app/l/[id]/` | Share page and preview image of each law |
+| `src/app/a/[id]/` | Share page and preview image of each finished argument |
 | `src/app/m/[id]/` | Memes from the first version, so that old links still open |
-| `src/lib/game/` | Laws, votes, the stack, the throne, reports, limits and storage |
-| `src/lib/game/filler.ts`, `laws.ts` | The palace laws: for the stack, and for a day without a ruler's law |
+| `src/lib/game/` | Laws, votes, the throne, reports, limits and storage |
+| `src/lib/game/fights.ts`, `judging.ts`, `standings.ts` | Arguments: matching and lines, judges, wins and titles |
+| `src/lib/game/timing.ts` | Every waiting time, in one place |
+| `src/lib/game/topics.ts`, `laws.ts` | The palace's texts: side topics, and laws for a day without a ruler's |
 | `src/app/api/` | JSON API |
 
 Days are UTC. The full rules are in [docs/ONE_SCREEN_SPEC.md](docs/ONE_SCREEN_SPEC.md).

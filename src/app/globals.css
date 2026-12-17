@@ -23,7 +23,8 @@ body {
 h1, h2, .brand, .tag { font-family: var(--display), Impact, sans-serif; font-weight: 400; line-height: 1.15; }
 h2 { font-size: 1.5rem; }
 a { color: inherit; }
-ul { list-style: none; }
+ul, ol { list-style: none; }
+[hidden] { display: none !important; }
 
 .top {
   display: flex;
@@ -76,37 +77,21 @@ ul { list-style: none; }
 span.report { display: grid; place-items: center; text-decoration: none; cursor: default; }
 
 .stack { scroll-margin: 14px; }
-.lawcard { animation: slide-in 0.22s ease-out; }
-.lawcard .law { font-size: clamp(1.75rem, 8.5vw, 2.5rem); }
-.lawcard .law.long { font-size: clamp(1.5rem, 6.4vw, 2rem); line-height: 1.12; }
-.lawcard .law:focus { outline: none; }
+.judge, .fight, .start, .reveal { animation: slide-in 0.22s ease-out; }
 @keyframes slide-in { from { transform: translateX(40px); opacity: 0; } }
-/* Room for the law, then for a smaller law and its result, so that the buttons and Next share one place. */
-.middle { display: flex; flex-direction: column; justify-content: center; gap: 8px; min-height: 192px; }
-.middle:has(.verdict) { justify-content: space-between; }
-.middle:has(.verdict) .law { font-size: 1.25rem; line-height: 1.15; }
-.middle:has(.verdict) .law.long { font-size: 1rem; }
 .stamp { align-self: flex-start; padding: 1px 12px; font: 400 1.75rem/1.2 var(--display), Impact, sans-serif; text-transform: uppercase; letter-spacing: 0.04em; border: 4px solid; border-radius: 8px; transform: rotate(-5deg); animation: stamp 0.22s ease-in; }
 .stamp.obey { color: #0b6b3a; background: none; }
 .stamp.rebel { color: #c4122f; background: none; }
 @keyframes stamp { from { transform: rotate(-14deg) scale(2.4); opacity: 0; } }
 .verdict { font: 400 1.375rem/1.15 var(--display), Impact, sans-serif; }
-.lawcard .split div { animation: fill 0.5s ease-out; }
 @keyframes fill { from { width: 0; } }
-.next { min-height: 84px; font: 400 2rem/1 var(--display), Impact, sans-serif; color: #fff; background: var(--purple); border: 3px solid var(--ink); border-radius: 14px; box-shadow: 3px 3px 0 var(--ink); cursor: pointer; }
+.next { min-height: 84px; padding: 8px 12px; font: 400 1.75rem/1.05 var(--display), Impact, sans-serif; color: #fff; background: var(--purple); border: 3px solid var(--ink); border-radius: 14px; box-shadow: 3px 3px 0 var(--ink); cursor: pointer; }
 .next:active { transform: translate(3px, 3px); box-shadow: none; }
 
 .reactions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .reactions > span { flex: 1; min-width: 0; }
 .reactions button { width: 52px; height: 44px; font-size: 1.5rem; line-height: 1; background: #fff; border: 2px solid var(--ink); border-radius: 10px; cursor: pointer; }
 .reactions button[aria-pressed="true"] { background: var(--yellow); box-shadow: 2px 2px 0 var(--ink); }
-.quick { display: flex; flex-direction: column; gap: 8px; }
-.quick form { display: flex; gap: 8px; }
-.quick input { flex: 1; min-width: 0; }
-.top-reply { display: flex; align-items: center; gap: 8px; font-size: 0.9375rem; line-height: 1.3; }
-.top-reply p { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-.top-reply .report { align-self: center; }
-
 .slim { display: block; width: 100%; min-height: 48px; padding: 8px 14px; font: inherit; text-align: left; color: var(--ink); border: 2px solid var(--ink); border-radius: 12px; cursor: pointer; }
 .slim.purple { color: #fff; background: var(--purple); }
 .today { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 2px 12px; line-height: 1.3; }
@@ -117,7 +102,64 @@ span.report { display: grid; place-items: center; text-decoration: none; cursor:
 .notice > span:last-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 @keyframes drop { from { transform: translateY(-130%); } }
 .note { font-size: 0.875rem; font-weight: 700; }
-.yourlaw .count { font-size: 1.125rem; font-weight: 700; }
+.topic { font: 400 1.25rem/1.2 var(--display), Impact, sans-serif; }
+.topic:focus { outline: none; }
+.side { font-weight: 700; padding: 0 6px; border-radius: 6px; color: var(--ink); }
+.soft { opacity: 0.75; }
+.who em { font-style: normal; font-weight: 400; }
+.crowned { position: relative; flex: none; }
+.crowned svg { position: absolute; top: -15px; left: 50%; width: 26px; transform: translateX(-50%) rotate(-6deg); fill: var(--yellow); stroke: var(--ink); stroke-width: 1.5; }
+.person { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; line-height: 1.3; }
+.reveal { gap: 8px; }
+.reveal .result { flex: 1; min-width: 160px; font-size: 1.625rem; }
+.quote { font: 400 1.75rem/1.15 var(--display), Impact, sans-serif; }
+.quote.long { font-size: 1.375rem; }
+.start form, .fight form, .box { display: flex; flex-direction: column; gap: 10px; }
+.box { scroll-margin-bottom: 12px; }
+.bubbles { display: flex; flex-direction: column; gap: 8px; }
+.bubble { align-self: flex-start; max-width: 86%; padding: 8px 12px; line-height: 1.35; border: 2px solid var(--ink); border-radius: 14px 14px 14px 3px; }
+.bubble.right { align-self: flex-end; border-radius: 14px 14px 3px 14px; }
+.fight .bubble:last-child { animation: pop 0.2s ease-out; }
+@keyframes pop { from { transform: scale(0.85); opacity: 0; } }
+.presence { flex: none; font-size: 0.875rem; font-weight: 700; }
+.presence.here::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; background: #0b8a45; border-radius: 50%; }
+.wait { font-weight: 700; }
+.outcome { padding: 12px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; }
+.outcome.won { background: var(--yellow); animation: stamp 0.25s ease-in; }
+.link { min-height: 44px; padding: 0 4px; font: 600 0.9375rem/1.2 var(--body), sans-serif; text-decoration: underline; color: inherit; background: none; border: 0; cursor: pointer; }
+summary { min-height: 44px; display: flex; align-items: center; font-size: 0.875rem; text-decoration: underline; cursor: pointer; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.versus { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.versus .person { gap: 8px; font-size: 0.9375rem; }
+.versus .person:nth-child(2) { flex-direction: row-reverse; text-align: right; }
+.versus .stamp { position: absolute; bottom: -8px; left: 40px; padding: 0 8px; font-size: 1.125rem; border-width: 3px; color: var(--purple); background: var(--paper); }
+.versus .stamp.b { left: auto; right: 40px; transform: rotate(5deg); }
+/* Always in reach, however long the argument. Who won and Next share one place. */
+.decide { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: 8px; margin: 0 -16px; padding: 8px 16px; background: var(--paper); }
+.slot { display: flex; flex-direction: column; justify-content: center; gap: 6px; min-height: 50px; }
+.slot .split { display: flex; background: none; }
+.slot .split { animation: fill 0.5s ease-out; }
+.slot .split div { border: 0; }
+.split div.rebel { background: var(--red); }
+.slot .split div + div { border-left: 2px solid var(--ink); }
+.choice.who-won { font-size: 1.25rem; line-height: 1.1; text-transform: none; padding: 6px; }
+.decide .next { width: 100%; }
+.judge .bubble { padding: 6px 11px; font-size: 0.9375rem; line-height: 1.3; }
+.judge .bubbles { gap: 6px; }
+.end { justify-content: flex-end; }
+.pick ul { display: flex; flex-direction: column; gap: 14px; }
+.pick li { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--ink); }
+.sides { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.choice.small-choice { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; font-size: 1.25rem; border-width: 2px; border-radius: 10px; }
+.small-choice span { font: 600 0.8125rem/1 var(--body), sans-serif; text-transform: none; }
+.mine { display: flex; flex-direction: column; gap: 10px; }
+.row-fight { display: flex; align-items: center; gap: 10px; background: var(--paper); line-height: 1.3; }
+.row-fight > span:not(.face) { flex: 1; min-width: 0; }
+.row-fight .clip { display: block; }
+.row-fight.turn { background: var(--yellow); }
+.row-fight .state { flex: none; font-size: 0.875rem; }
+.nobody { display: grid; place-items: center; width: 36px; height: 36px; font-weight: 700; }
+.notice.good { color: var(--ink); background: var(--yellow); border-color: var(--ink); }
 
 .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .choice {
@@ -201,10 +243,6 @@ textarea { resize: vertical; }
 .sheet { width: 100%; max-width: 592px; max-height: 88dvh; margin: auto auto 0; overflow: auto; color: var(--ink); background: var(--paper); border: 2px solid var(--ink); border-bottom: 0; border-radius: 18px 18px 0 0; }
 .sheet::backdrop { background: rgb(23 17 31 / 0.6); }
 .sheet-body { display: flex; flex-direction: column; gap: 14px; padding: 16px 16px 28px; }
-.replies, .replies form { display: flex; flex-direction: column; gap: 12px; }
-.replies ul { display: flex; flex-direction: column; gap: 10px; }
-.replies li { display: flex; align-items: flex-start; gap: 10px; padding-top: 10px; border-top: 1px solid var(--ink); line-height: 1.35; }
-.replies li > div { flex: 1; min-width: 0; }
 .citizen-name { font: 400 1.25rem/1.15 var(--display), Impact, sans-serif; }
 .faces { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 10px; justify-items: center; }
 .faces button { display: block; padding: 0; background: none; border: 0; border-radius: 12px; cursor: pointer; }

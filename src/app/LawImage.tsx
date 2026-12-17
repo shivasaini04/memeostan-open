@@ -1,6 +1,7 @@
-// The preview of a law, 1200×630: the law and the question. Never how the vote is going.
+// Preview images, 1200×630: a law or an argument, and the question. Never who is ahead.
 
 import { ImageResponse } from "next/og";
+import type { FightView } from "@/lib/game/types";
 import { INK, OBEY, PAPER, REBEL, SITE_HOST, clamp } from "./share";
 
 export const size = { width: 1200, height: 630 };
@@ -27,6 +28,33 @@ export function lawImage(heading: string, law: string, maxAge: number) {
           <div style={{ ...BUTTON, background: OBEY }}>OBEY</div>
           <div style={{ display: "flex", alignItems: "center", fontSize: 44, color: INK }}>or</div>
           <div style={{ ...BUTTON, background: REBEL }}>REBEL?</div>
+        </div>
+      </div>
+    ),
+    { ...size, headers: { "Cache-Control": `public, max-age=${maxAge}, s-maxage=${maxAge}` } },
+  );
+}
+
+export function fightImage({ law, a, b, aSide, lines }: FightView, maxAge: number) {
+  const bubble = (name: string, text: string, side: string, right: boolean) => (
+    <div style={{ display: "flex", flexDirection: "column", alignSelf: right ? "flex-end" : "flex-start", width: 860 }}>
+      <div style={{ display: "flex", fontSize: 28, opacity: 0.8 }}>{name}</div>
+      <div style={{ display: "flex", padding: "16px 28px", borderRadius: 26, background: side === "obey" ? OBEY : REBEL, color: PAPER, fontSize: text.length > 80 ? 34 : 44, lineHeight: 1.2, wordBreak: "break-word" }}>
+        {shapeHindi(text)}
+      </div>
+    </div>
+  );
+  return new ImageResponse(
+    (
+      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", background: PAPER, color: INK }}>
+        <div style={{ display: "flex", background: INK, color: PAPER, padding: "20px 48px", fontSize: law.length > 60 ? 32 : 40 }}>{shapeHindi(clamp(law, 120))}</div>
+        <div style={{ display: "flex", flex: 1, flexDirection: "column", justifyContent: "center", gap: 18, padding: "0 48px" }}>
+          {bubble(a.name, lines[0].text, aSide, false)}
+          {bubble(b!.name, lines[1].text, aSide === "obey" ? "rebel" : "obey", true)}
+        </div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", padding: "0 48px 30px" }}>
+          <div style={{ display: "flex", fontSize: 68 }}>Who won?</div>
+          <div style={{ display: "flex", fontSize: 30, opacity: 0.7 }}>{SITE_HOST}</div>
         </div>
       </div>
     ),
