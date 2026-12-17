@@ -5,6 +5,7 @@
 import { gameDb, isDuplicate, type BallotDoc, type ThroneDoc } from "./db";
 import { palaceLaw } from "./laws";
 import { ensurePlayer } from "./players";
+import { forget, shared } from "./shared";
 import { leader, standings } from "./standings";
 import { DAY_MS, dayAfter, dayOf, now, startOf } from "./time";
 
@@ -27,7 +28,9 @@ export async function count(day: string): Promise<{ obey: number; rebel: number 
 export const atStake = (d: ThroneDoc) => !!d.rulerUid && d.lawUid === d.rulerUid;
 
 /** Today, after settling any days that ended since the last visit. */
-export async function today(): Promise<ThroneDoc> {
+export const today = (): Promise<ThroneDoc> => shared(`today:${dayOf(now())}`, 1000, settle);
+
+async function settle(): Promise<ThroneDoc> {
   const { throne } = await gameDb();
   for (;;) {
     const day = dayOf(now());
@@ -129,6 +132,7 @@ export async function enthrone(uid: string): Promise<void> {
     { _id: d._id, rulerUid: { $ne: uid } },
     { $set: { rulerUid: uid, rulerName: name, since: now(), partial: true, crowned: true } },
   );
+  forget();
 }
 
 /** 1 on the first day of the rule. */

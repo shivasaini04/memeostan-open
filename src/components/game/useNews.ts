@@ -13,8 +13,8 @@ const read = () => {
   }
 };
 
-/** Asks every few seconds, while the page is visible, what happened since the last time. */
-export function useNews(on: boolean, start: number, tell: (news: News) => void) {
+/** Asks every few seconds, while the page is visible, what happened since the last time, and whether whoever is `offered` is still free. */
+export function useNews(on: boolean, start: number, offered: React.RefObject<string>, tell: (news: News) => void) {
   const latest = useRef(tell);
   useEffect(() => {
     latest.current = tell;
@@ -30,7 +30,7 @@ export function useNews(on: boolean, start: number, tell: (news: News) => void) 
       if (asking || document.visibilityState !== "visible") return;
       asking = true;
       try {
-        const news = await api<News>(`/api/game/news?since=${since.current}`);
+        const news = await api<News>(`/api/game/news?since=${since.current}&with=${offered.current}`);
         since.current = news.now;
         try {
           localStorage.setItem(KEY, String(news.now));
@@ -52,5 +52,5 @@ export function useNews(on: boolean, start: number, tell: (news: News) => void) 
       clearInterval(timer);
       document.removeEventListener("visibilitychange", ask);
     };
-  }, [on]);
+  }, [on, offered]);
 }

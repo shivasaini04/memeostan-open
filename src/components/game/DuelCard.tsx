@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ruling } from "@/lib/game/score";
+import { ownRuling, ruling } from "@/lib/game/score";
 import type { DuelView, Seat } from "@/lib/game/types";
 import { buzz, shareDuel } from "./client";
 import Face from "./Face";
@@ -52,7 +52,7 @@ export default function DuelCard({ duel, onPick, onNext, onChange, nextLabel = "
   }
 
   const names = { a: nameOf(duel, "a"), b: nameOf(duel, "b") };
-  const told = mine ? "One of these is yours, so others judge." : pick ? (score ? ruling(score, pick, names) : "Counting…") : "";
+  const told = mine ? ownRuling(score!, mine, names[mine === "a" ? "b" : "a"]) : pick ? (score ? ruling(score, pick, names) : "Counting…") : "";
   const reportable = (["a", "b"] as const).filter((seat) => mine !== seat && (!duel[seat].told || duel[seat].told!.who));
   const picked = pick && duel[pick].told?.who;
 

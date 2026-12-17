@@ -186,7 +186,7 @@ export interface StatDoc {
   kind: "visit" | "vote" | "write" | "argue" | "judge" | "share" | "post"; // post: from the meme days
   who: string;
 }
-export interface RateDoc { _id: string; hits: { t: number; n: string }[] }
+export interface RateDoc { _id: string; n: number; until: Date } // MongoDB removes it after that
 
 const collections = (db: Db) => ({
   players: db.collection<PlayerDoc>("g_players"),
@@ -226,6 +226,7 @@ export async function gameDb() {
       c.duels.createIndex({ day: 1, judged: -1 }),
       c.picks.createIndex({ duel: 1, ip: 1, slot: 1 }, { unique: true }),
       c.picks.createIndex({ uid: 1, at: -1 }),
+      c.picks.createIndex({ at: -1 }),
       c.picks.createIndex({ winner: 1, at: 1 }),
       c.picks.createIndex({ loser: 1, at: 1 }),
       c.fights.createIndex({ day: 1, status: 1 }),
@@ -238,6 +239,7 @@ export async function gameDb() {
       c.blocks.createIndex({ uids: 1 }),
       c.reports.createIndex({ kind: 1, item: 1, ip: 1 }),
       c.reports.createIndex({ uid: 1, at: -1 }),
+      c.rate.createIndex({ until: 1 }, { expireAfterSeconds: 0 }),
       c.stats.createIndex({ day: 1 }),
       c.stats.createIndex({ kind: 1, who: 1, day: 1 }),
     ]);

@@ -2,21 +2,25 @@
 
 import { randomBytes } from "node:crypto";
 import { cast, limit } from "./cast";
-import { gameDb, isDuplicate, type ComebackDoc, type ThroneDoc } from "./db";
+import { gameDb, isDuplicate, type ComebackDoc, type DuelDoc, type ThroneDoc } from "./db";
 import { GameError } from "./errors";
 import { checkLine, COMEBACK_MAX } from "./laws";
 import { checkSide, findLaw, idOf, lawsOf, lineOf, MAIN, other } from "./lines";
 import { ensurePlayer, here } from "./players";
 import { pointsOf } from "./score";
+import { shared } from "./shared";
 import { persons } from "./standings";
 import { record } from "./stats";
 import { today } from "./throne";
 import { now, startOf } from "./time";
-import { HELP, RANK_FROM, type DuelView, type LawView, type Seat, type Side } from "./types";
+import { JUDGING_MS } from "./timing";
+import { HELP, RANK_FROM, type DuelView, type LawView, type Met, type Seat, type Side } from "./types";
 
 const JESTER_UNTIL = 6; // with so many citizens on a line, the jester is silent
 const FRONT_UNTIL = 10; // verdicts, after which others need the place at the front
 const TRY = 40; // comebacks considered for one duel
+// What it costs to bring the same line again 1, 2, 3 or 4 cards later.
+const SPACING = [90, 24, 8, 4];
 const visible = { hidden: { $ne: true } };
 const zero = { won: 0, lost: 0, jesterWon: 0, jesterLost: 0, n: 0, helped: 0 };
 
@@ -42,6 +46,18 @@ async function fillIn(d: ThroneDoc): Promise<void> {
   filled = key;
 }
 
+/** The day's comebacks, those with the fewest verdicts first, and its duels. */
+const pool = (d: ThroneDoc): Promise<{ docs: ComebackDoc[]; met: DuelDoc[] }> =>
+  shared(`pool:${d._id}:${d.law}`, 1500, async () => {
+    await fillIn(d);
+    const { comebacks, duels } = await gameDb();
+    const [docs, met] = await Promise.all([
+      comebacks.find({ day: d._id, ...visible }).sort({ n: 1, at: -1 }).limit(400).toArray(),
+      duels.find({ day: d._id }).sort({ judged: -1 }).limit(1000).toArray(),
+    ]);
+    return { docs, met };
+  });
+
 /** One comeback per law and citizen. On today's law the side is the one they voted for. */
 export async function write(uid: string, ip: string, lawId: unknown, sideInput: unknown, input: unknown): Promise<void> {
   const text = checkLine(input, COMEBACK_MAX);
@@ -53,7 +69,7 @@ export async function write(uid: string, ip: string, lawId: unknown, sideInput: 
   if (!ballot && !ruled) throw new GameError(403, "Vote on today's law first.");
   const side = law.id !== MAIN ? checkSide(sideInput) : ruled ? "obey" : ballot!.side;
   await limit(`write:${uid}`, 20);
-  await limit(`writes:${ip}`, 200);
+  await limit(`writes:${ip}`, 1000);
   await ensurePlayer(uid);
   const line = lineOf(d, law, other(side));
   try {
@@ -87,15 +103,11 @@ function byLine(docs: ComebackDoc[]): ComebackDoc[][] {
 
 /** Today's laws with both lines and the viewer's comebacks. */
 export async function lawViews(d: ThroneDoc, uid: string | null): Promise<LawView[]> {
-  await fillIn(d);
   const { comebacks } = await gameDb();
   const laws = lawsOf(d);
   const mine = uid ? await comebacks.find({ day: d._id, uid, ...visible }).toArray() : [];
-  const around = mine.length
-    ? await comebacks.find({ day: d._id, line: { $in: mine.map((c) => c.line) }, ...visible }).sort({ n: -1 }).limit(200).toArray()
-    : [];
-  const groups = byLine(around);
-  const who = await persons([d.lawUid]);
+  const groups = mine.length ? byLine((await pool(d)).docs) : [];
+  const [who, met] = await Promise.all([persons([d.lawUid]), latestMet(mine)]);
   return laws.map((law) => {
     const view = (side: Side) => {
       const { text, uid: by } = lineOf(d, law, side);
@@ -103,7 +115,8 @@ export async function lawViews(d: ThroneDoc, uid: string | null): Promise<LawVie
       return { text, by: person ? { name: person.name, face: person.face } : null };
     };
     const own = mine.find((c) => c.law === law.law);
-    const rival = own && groups.find((g) => g.some((c) => c._id === own._id))?.find((c) => c._id !== own._id);
+    const rivals = own ? (groups.find((g) => same(g[0], own)) ?? []).filter((c) => c._id !== own._id) : [];
+    const rival = rivals.findLast((c) => c.uid) ?? rivals[0]; // the one with the most verdicts
     return {
       ...law,
       lines: { obey: view("obey"), rebel: view("rebel") },
@@ -111,61 +124,103 @@ export async function lawViews(d: ThroneDoc, uid: string | null): Promise<LawVie
         ? {
             id: own._id, at: own.at, side: own.side, text: own.text, wins: own.won + own.jesterWon, losses: own.lost + own.jesterLost,
             helped: own.helped, duel: rival ? pairId(own._id, rival._id) : null,
+            won: met(own._id, "winner"), lost: met(own._id, "loser"),
           }
         : null,
     };
   });
 }
 
+/** The latest comeback that each of these beat, and the latest that beat it. Hidden ones are left out. */
+async function latestMet(mine: ComebackDoc[]): Promise<(id: string, as: "winner" | "loser") => Met | null> {
+  const { comebacks, picks } = await gameDb();
+  const latest = async (id: string, as: "winner" | "loser") =>
+    (await picks.find(as === "winner" ? { winner: id } : { loser: id }).sort({ at: -1 }).limit(5).toArray()).map((p) => ({ id, as, duel: p.duel, rival: as === "winner" ? p.loser : p.winner }));
+  const all = (
+    await Promise.all(mine.flatMap((c) => [c.won + c.jesterWon ? latest(c._id, "winner") : [], c.lost + c.jesterLost ? latest(c._id, "loser") : []]))
+  ).flat();
+  const rivals = all.length ? await comebacks.find({ _id: { $in: all.map((x) => x.rival) }, ...visible }).toArray() : [];
+  const who = await persons(rivals.map((c) => c.uid));
+  return (id, as) => {
+    for (const x of all) {
+      const c = x.id === id && x.as === as && rivals.find((r) => r._id === x.rival);
+      if (c) return { duel: x.duel, who: c.uid ? who(c.uid) : null, text: c.text };
+    }
+    return null;
+  };
+}
+
+/** The last two citizens who judged lately. */
+async function lastJudges(): Promise<string[]> {
+  const { picks } = await gameDb();
+  const at = { $gt: now() - JUDGING_MS };
+  const last = await picks.findOne({ at }, { sort: { at: -1 } });
+  const before = last && (await picks.findOne({ at, uid: { $ne: last.uid } }, { sort: { at: -1 } }));
+  return [last, before].flatMap((p) => p?.uid ?? []);
+}
+/** Whether somebody else is judging right now. */
+export const isJudged = async (uid: string | null): Promise<boolean> => (await shared("judges", 2000, lastJudges)).some((u) => u !== uid);
+
 /**
- * The next duels. First what this citizen has not seen: comebacks at the front, then new
- * ones, then the rest, those with the fewest verdicts first, each against one of similar strength. Never
- * their own and never the same pair twice. `skip` is what their screen already holds.
+ * The next duels, until there is nothing new to this citizen. First pairs of which they have
+ * seen neither, then whatever is left over against one they have seen; never their own. Among
+ * those, comebacks at the front come first, then new ones, then those with the fewest verdicts,
+ * each against one of similar strength, and the same line not soon again.
+ * `skip` is what their screen showed last and still holds, in that order.
  */
 export async function nextDuels(uid: string, skip: string[], count: number): Promise<DuelView[]> {
   const d = await today();
-  await fillIn(d);
-  const { comebacks, duels, picks, reports, blocks } = await gameDb();
+  const { picks, reports, blocks } = await gameDb();
   const since = { uid, at: { $gte: startOf(d._id) } };
-  const [docs, met, done, reported, blocked] = await Promise.all([
-    comebacks.find({ day: d._id, ...visible }).sort({ n: 1, at: -1 }).limit(400).toArray(),
-    duels.find({ day: d._id }).sort({ judged: -1 }).limit(1000).toArray(),
-    picks.find(since).project<{ duel: string }>({ duel: 1 }).toArray(),
+  const [{ docs, met }, done, reported, blocked] = await Promise.all([
+    pool(d),
+    picks.find(since).project<{ duel: string; winner: string }>({ duel: 1, winner: 1 }).sort({ at: 1 }).toArray(),
     reports.distinct("item", { ...since, kind: "comeback" }),
     blocks.find({ uids: uid }).toArray(),
   ]);
   const judged = new Map(met.map((x) => [x._id, x.judged]));
-  const used = new Set([...done.map((x) => x.duel), ...skip.filter(isDuel)]);
+  const before = [...new Set([...done.map((x) => x.duel), ...skip.filter(isDuel)])].sort((x, y) => skip.indexOf(x) - skip.indexOf(y));
+  const used = new Set(before);
   const seen = new Map<string, number>();
-  const recent = new Set(skip.filter(isDuel).flatMap((id) => id.split("-"))); // still fresh in their mind
   const see = (id: string) => id.split("-").forEach((c) => seen.set(c, (seen.get(c) ?? 0) + 1));
-  used.forEach(see);
+  before.forEach(see);
+  const recent = new Set(before.slice(-8).flatMap((id) => id.split("-"))); // still fresh in their mind
+  const liked = new Set(done.map((x) => x.winner));
   const enemies = new Set(blocked.flatMap((b) => b.uids).filter((u) => u !== uid));
   const groups = byLine(docs).map((g) => g.filter((c) => c.uid !== uid && !reported.includes(c._id) && !(c.uid && enemies.has(c.uid))));
 
   const luck = () => Math.random() / 2;
   const share = (c: ComebackDoc) => (pointsOf(c) + 1) / (c.n + 2);
+  const lineOfDoc = (c: ComebackDoc) => `${c.law} ${c.side}`;
+  const lines = new Map(docs.map((c) => [c._id, lineOfDoc(c)]));
+  const trail = before.flatMap((id) => lines.get(id.slice(0, 24)) ?? []);
+  const spacing = (c: ComebackDoc) => {
+    const ago = [...trail].reverse().indexOf(lineOfDoc(c));
+    return (SPACING[ago] ?? 0) + (trail.at(-1)?.startsWith(`${c.law} `) ? 20 : 0);
+  };
   const place = (c: ComebackDoc) =>
-    8 * (seen.get(c._id) ?? 0) + (recent.has(c._id) ? 6 : 0) + (c.uid ? 0 : 20) + (c.helped >= HELP && c.n < FRONT_UNTIL ? c.n * 0.3 : c.n < RANK_FROM ? 3 + c.n * 0.3 : 6 + Math.min(c.n, 50) / 50) + luck();
+    (c.uid ? 0 : 20) + (c.helped >= HELP && c.n < FRONT_UNTIL ? c.n * 0.3 : c.n < RANK_FROM ? 3 + c.n * 0.3 : 6 + Math.min(c.n, 50) / 50) + luck();
   const fit = (x: ComebackDoc, y: ComebackDoc) =>
-    4 * (seen.get(y._id) ?? 0) + (recent.has(y._id) ? 6 : 0) + 2 * Math.abs(share(x) - share(y)) + (y.uid ? 0 : 0.7) - Math.min(judged.get(pairId(x._id, y._id)) ?? 0, 4) / 4 + luck();
+    (seen.has(y._id) ? 100 * seen.get(y._id)! + (recent.has(y._id) ? 6 : 0) - (liked.has(y._id) ? 2 : 0) : 0)
+    + 2 * Math.abs(share(x) - share(y)) + (y.uid ? 0 : 0.7) - Math.min(judged.get(pairId(x._id, y._id)) ?? 0, 4) / 4 + luck();
 
   const next: [ComebackDoc, ComebackDoc][] = [];
-  let last = "";
   while (next.length < count) {
-    const first = groups.flat().map((c) => ({ c, cost: place(c) + (c.law === last ? 1000 : 0) })).sort((x, y) => x.cost - y.cost);
+    // One of the two is always new to them. The candidates with a new rival are tried first.
+    const unseen = new Map(groups.map((g) => [g, g.filter((c) => !seen.has(c._id))]));
+    const first = groups
+      .flatMap((g) => unseen.get(g)!.map((c) => ({ c, g, cost: place(c) + spacing(c) + (unseen.get(g)!.length > 1 ? 0 : 100) })))
+      .sort((x, y) => x.cost - y.cost);
     let pair: [ComebackDoc, ComebackDoc] | null = null;
     let least = Infinity;
-    let tried = 0;
-    for (const { c, cost } of first) {
-      if (tried === TRY) break;
-      const rivals = groups.find((g) => g.includes(c))!.filter((y) => y !== c && !used.has(pairId(c._id, y._id)));
-      if (!rivals.length) continue;
-      tried++;
-      const [best] = rivals.map((r) => ({ r, cost: cost + fit(c, r) })).sort((x, y) => x.cost - y.cost);
-      if (best.cost < least) {
-        least = best.cost;
-        pair = [c, best.r];
+    for (const { c, g, cost } of first.slice(0, TRY)) {
+      for (const y of g) {
+        if (y === c || used.has(pairId(c._id, y._id))) continue;
+        const all = cost + fit(c, y);
+        if (all < least) {
+          least = all;
+          pair = [c, y];
+        }
       }
     }
     if (!pair) break;
@@ -173,7 +228,7 @@ export async function nextDuels(uid: string, skip: string[], count: number): Pro
     used.add(id);
     see(id);
     id.split("-").forEach((c) => recent.add(c));
-    last = pair[0].law;
+    trail.push(lineOfDoc(pair[0]));
     next.push(pair);
   }
   return views(next, uid);
@@ -229,11 +284,11 @@ export async function judgeDuel(uid: string, ip: string, id: unknown, pick: Seat
   const [a, b] = pair;
   if (a.uid === uid || b.uid === uid) throw new GameError(403, "One of these is yours.");
   await limit(`judge:${uid}`, 250);
-  await limit(`judges:${ip}`, 2000);
+  await limit(`judges:${ip}`, 10_000);
   const { comebacks, duels, picks } = await gameDb();
   const duel = id as string;
   const [winner, loser] = pick === "a" ? [a, b] : [b, a];
-  await limit(`win:${winner._id}:${ip}`, 60); // one network cannot carry a comeback to the throne
+  if (winner.uid) await limit(`win:${winner._id}:${ip}`, 150); // one network cannot carry a comeback to the throne
   await cast(
     picks,
     { duel },
@@ -268,7 +323,6 @@ async function help(uid: string): Promise<void> {
 
 /** Whether others put something at the front of the queue since then. */
 export async function isFresh(uid: string, since: number): Promise<boolean> {
-  const { comebacks } = await gameDb();
-  const { _id: day } = await today();
-  return !!(await comebacks.findOne({ day, uid: { $type: "string", $ne: uid }, $or: [{ at: { $gt: since } }, { frontAt: { $gt: since } }], ...visible }));
+  const { docs } = await pool(await today());
+  return docs.some((c) => c.uid && c.uid !== uid && (c.at > since || (c.frontAt ?? 0) > since));
 }

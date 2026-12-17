@@ -60,7 +60,25 @@ export async function share({ text, path, id }: { text: string; path: string; id
     await navigator.clipboard.writeText(`${text} ${url}`);
     return { copied: true, url };
   } catch {
-    return { copied: false, url };
+    return { copied: copyOldWay(`${text} ${url}`), url };
+  }
+}
+
+/** For browsers inside other apps, which often have neither a share sheet nor the clipboard API. */
+function copyOldWay(text: string): boolean {
+  const box = document.createElement("textarea");
+  box.value = text;
+  box.readOnly = true;
+  box.style.cssText = "position:fixed;top:0;opacity:0;font-size:16px";
+  document.body.append(box);
+  box.select();
+  box.setSelectionRange(0, text.length);
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    box.remove();
   }
 }
 

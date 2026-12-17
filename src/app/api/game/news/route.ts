@@ -3,4 +3,8 @@ import { handle, readUid } from "@/lib/game/http";
 
 export const dynamic = "force-dynamic";
 
-export const GET = (req: Request) => handle(() => news(readUid(req), new URL(req.url).searchParams.get("since")));
+export const GET = (req: Request) =>
+  handle(() => {
+    const { searchParams } = new URL(req.url);
+    return news(readUid(req), searchParams.get("since"), searchParams.get("with"));
+  });

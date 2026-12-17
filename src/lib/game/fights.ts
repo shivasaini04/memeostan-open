@@ -7,6 +7,7 @@ import { GameError } from "./errors";
 import { checkLine } from "./laws";
 import { idOf, other } from "./lines";
 import { here } from "./players";
+import { shared } from "./shared";
 import { persons } from "./standings";
 import { record } from "./stats";
 import { today } from "./throne";
@@ -24,7 +25,9 @@ const visible = { hidden: { $ne: true } };
 const gone = () => new GameError(404, "That argument is gone.");
 
 /** Ends the arguments that went quiet, and questions nobody answered. */
-export async function endSilent(): Promise<void> {
+export const endSilent = (): Promise<void> => shared("silent", 1000, endQuiet);
+
+async function endQuiet(): Promise<void> {
   const { fights } = await gameDb();
   const t = now();
   await Promise.all([
@@ -33,34 +36,42 @@ export async function endSilent(): Promise<void> {
   ]);
 }
 
+/** Who has the game open now, and which side they took. */
+async function online(day: string): Promise<{ uid: string; side: Side | null }[]> {
+  const { ballots, players } = await gameDb();
+  const uids = (await players.find({ seen: { $gt: now() - liveMs() } }).limit(200).toArray()).map((p) => p._id);
+  const votes = uids.length ? await ballots.find({ _id: { $in: uids.map((u) => `${day}:${u}`) } }).toArray() : [];
+  const sides = new Map(votes.map((v) => [v.uid, v.side]));
+  return uids.map((uid) => ({ uid, side: sides.get(uid) ?? null }));
+}
+
 const busy = (uids: string[]) => ({ status: { $in: ["asked" as const, "open" as const] }, $or: [{ a: { $in: uids } }, { b: { $in: uids } }], ...visible });
 /** Names a person to the screen without giving their id away. */
 const handle = (uid: string, day: string) => idOf(`here:${day}:${uid}`);
 
 /** Who is here now, on the other side, and free to argue with this citizen. The ruler first. */
 async function othersHere(uid: string, d: ThroneDoc): Promise<{ uids: string[]; side: Side } | null> {
-  const { ballots, blocks, fights, players } = await gameDb();
+  const { ballots, blocks, fights } = await gameDb();
   const t = now();
   const ballot = await ballots.findOne({ _id: `${d._id}:${uid}` });
   const side = d.lawUid === uid ? "obey" : ballot?.side;
   if (!side) return null;
-  const online = (await players.find({ _id: { $ne: uid }, seen: { $gt: t - liveMs() } }).limit(100).toArray()).map((p) => p._id);
-  if (!online.length) return null;
-  const [votes, met, blocked, taken] = await Promise.all([
-    ballots.find({ _id: { $in: online.map((u) => `${d._id}:${u}`) }, side: other(side) }).toArray(),
+  const everyone = await shared(`online:${d._id}`, 1500, () => online(d._id));
+  const others = everyone.filter((p) => p.uid !== uid && (p.side === other(side) || (side === "rebel" && p.uid === d.lawUid))).map((p) => p.uid);
+  if (!others.length) return null;
+  const [met, blocked, taken] = await Promise.all([
     fights.find({ day: d._id, $or: [{ a: uid }, { b: uid }] }).toArray(),
     blocks.find({ uids: uid }).toArray(),
     fights.find({ $or: [{ status: { $in: ["asked", "open"] } }, { end: "declined", endedAt: { $gt: t - PEACE_MS } }], day: d._id }).toArray(),
   ]);
   const not = new Set([...met.flatMap((f) => [f.a, f.b]), ...blocked.flatMap((b) => b.uids), ...taken.flatMap((f) => (f.status === "over" ? [f.b] : [f.a, f.b]))]);
   if (not.has(uid) && taken.some((f) => f.status !== "over" && seatOf(f, uid))) return null; // busy
-  const rulers = d.lawUid && side === "rebel" && online.includes(d.lawUid) ? [d.lawUid] : [];
-  const uids = [...rulers, ...votes.map((v) => v.uid).sort()].filter((u) => !not.has(u));
+  const uids = others.sort((x, y) => Number(y === d.lawUid) - Number(x === d.lawUid) || (x < y ? -1 : 1)).filter((u) => !not.has(u));
   return uids.length ? { uids, side: other(side) } : null;
 }
 
-/** What the viewer's screen should know: their argument, a question to them, or who is here. */
-export async function liveFor(uid: string): Promise<Live | null> {
+/** What the viewer's screen should know: their argument, a question to them, or who is here. An offer already on the screen (`keep`) stays while it holds. */
+export async function liveFor(uid: string, keep: unknown): Promise<Live | null> {
   await endSilent();
   const { fights } = await gameDb();
   const f = await fights.findOne(busy([uid]), { sort: { status: -1 } }); // open before asked
@@ -70,14 +81,14 @@ export async function liveFor(uid: string): Promise<Live | null> {
   const d = await today();
   const found = await othersHere(uid, d);
   if (!found) return null;
-  const [them] = found.uids;
+  const them = found.uids.find((u) => handle(u, d._id) === keep) ?? found.uids[0];
   return { kind: "offer", to: handle(them, d._id), who: (await persons([them]))(them), side: found.side };
 }
 
 /** Asks somebody who is here. If they just asked the same, it starts. */
 export async function ask(uid: string, ip: string, to: unknown): Promise<FightView> {
   await limit(`ask:${uid}`, 15);
-  await limit(`asks:${ip}`, 100);
+  await limit(`asks:${ip}`, 500);
   await endSilent();
   const d = await today();
   const { fights } = await gameDb();
@@ -164,7 +175,7 @@ export async function live(uid: string, id: unknown, typing: boolean): Promise<F
   return view(f, uid);
 }
 
-/** Ends an argument: "I give up, you win", or leaving it, with or without never meeting them again. */
+/** Ends an argument: "I give up, you win", or leaving it, with or without never meeting them again. Before both have written nobody can win. */
 export async function end(uid: string, id: unknown, how: unknown): Promise<FightView> {
   if (how !== "concede" && how !== "leave" && how !== "block") throw new GameError(400, "End it how?");
   const { fights, blocks } = await gameDb();
@@ -178,10 +189,11 @@ export async function end(uid: string, id: unknown, how: unknown): Promise<Fight
     if (f.status === "over") return view(f, uid);
   }
   const t = now();
-  const won = how === "concede" ? { winner: flip(seat), wonAt: t } : {};
+  const gaveUp = how === "concede" && f.lines.length > 1;
+  const won = gaveUp ? { winner: flip(seat), wonAt: t } : {};
   const ended = await fights.findOneAndUpdate(
     { _id: f._id, status: { $ne: "over" }, ...visible },
-    { $set: { status: "over", end: how === "concede" ? "conceded" : "left", endedAt: t, touched: t, ...won } },
+    { $set: { status: "over", end: gaveUp ? "conceded" : "left", endedAt: t, touched: t, ...won } },
     { returnDocument: "after" },
   );
   if (!ended) throw new GameError(409, "This argument is over.");

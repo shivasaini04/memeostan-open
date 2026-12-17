@@ -11,7 +11,9 @@ const RULES: [string, string[]][] = [
     "Pick a side on today’s silly law: obey or rebel. One tap, and your vote is final. Nobody checks if you obey.",
     "The other side has one line. Beat it with one comeback of up to 100 characters. Everybody on your side gets the same line that day, so it is a fair fight.",
     "Then judge: two comebacks to the same line, and you tap the funnier one. Only then you see who wrote them.",
-    "Judge 3, and your own latest comeback goes to the front of the queue for everybody else.",
+    "While others are judging too, judge 3 and your own latest comeback goes to the front of the queue. When nobody is here, it waits for the next citizens, so check back.",
+    "You see which comeback beat yours and which one you beat, but never who the judges were. Tap it to look at that duel again.",
+    "New comebacks come first. When you have seen them all, that is it until somebody writes another one.",
     "There are five side laws a day as well. One comeback for each.",
   ]],
   ["Get funnier", [
@@ -31,7 +33,7 @@ const RULES: [string, string[]][] = [
   ]],
   ["Argue live", [
     "Sometimes a citizen from the other side is here at the same moment. If you both like, you argue for three lines each, and others judge it. It brings no points, only honour.",
-    "If nobody writes for 60 seconds, it ends. “I give up, you win” ends it at once.",
+    "If nobody writes for 60 seconds, it ends. Once both have written, “I give up, you win” ends it at once. If somebody has to go before that, nobody wins.",
   ]],
   ["Be nice, be silly", [
     "Everything you write is public, next to your Memeostan name. There are no private messages.",
@@ -43,7 +45,7 @@ const RULES: [string, string[]][] = [
     "The day ends at 00:00 UTC, which is 5:30 AM in India. Come back after that to see who rules.",
     "No sign-up. This browser remembers you, so come back in the same one. Clearing cookies makes you a new citizen.",
     "Tap your face to change it or to get a new name.",
-    "Up to 30 people can vote from one network.",
+    "Up to 200 people can vote from one network, so a college fits. If it is full, mobile data works.",
   ]],
 ];
 

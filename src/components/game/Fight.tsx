@@ -9,17 +9,16 @@ import ReportButton from "./ReportButton";
 import SureButton from "./SureButton";
 import Who from "./Who";
 
-type Props = { fight: FightView; now: number; onFight: (fight: FightView) => void; onJudge: () => void };
+type Props = { fight: FightView; now: number; onFight: (fight: FightView, left?: boolean) => void; onJudge: () => void };
 
-/** How it stands, once it is over. */
-function outcome({ end, lines }: FightView, them: string, won: boolean): { title: string; text: string } {
+/** How it stands, once it is over and both have written. Without that there is no winner, and the game goes on. */
+function outcome({ end }: FightView, them: string, won: boolean): { title: string; text: string } {
   if (end === "conceded") {
     return won
       ? { title: "You win!", text: `${them} gave up. Enjoy it.` }
       : { title: "How gracious", text: `${them} wins. The country bows to you.` };
   }
   if (end === "left") return { title: "It ended here", text: "No winner, no hard feelings." };
-  if (lines.length < 2) return { title: "It went quiet", text: "Never mind. Back to the comebacks." };
   return { title: "The country judges this one", text: `${end === "silence" ? "It went quiet, so it ends here. " : ""}You get a notice with the winner.` };
 }
 
@@ -30,6 +29,7 @@ export default function Fight({ fight, now, onFight, onJudge }: Props) {
   const [sending, setSending] = useState("");
   const [error, setError] = useState("");
   const typedAt = useRef(0);
+  const leaving = useRef(false); // by the viewer, whichever answer tells first
   const bottom = useRef<HTMLDivElement>(null);
   const over = fight.status === "over";
 
@@ -39,7 +39,7 @@ export default function Fight({ fight, now, onFight, onJudge }: Props) {
   });
   const ask = useCallback(async () => {
     try {
-      tell.current((await post<{ fight: FightView }>("/api/game/live", { id, typing: Date.now() - typedAt.current < 2500 })).fight);
+      tell.current((await post<{ fight: FightView }>("/api/game/live", { id, typing: Date.now() - typedAt.current < 2500 })).fight, leaving.current);
     } catch {} // the next round asks again
   }, [id]);
 
@@ -77,9 +77,10 @@ export default function Fight({ fight, now, onFight, onJudge }: Props) {
   async function act(run: () => Promise<{ fight: FightView }>) {
     setError("");
     try {
-      onFight((await run()).fight);
+      onFight((await run()).fight, leaving.current);
       return true;
     } catch (err) {
+      leaving.current = false;
       setError((err as Error).message);
       void ask();
       return false;
@@ -96,6 +97,7 @@ export default function Fight({ fight, now, onFight, onJudge }: Props) {
   }
   const finish = (how: "concede" | "leave" | "block") => {
     if (how === "concede") buzz([20, 40, 20]);
+    leaving.current = true;
     void act(() => post("/api/game/end", { id, how }));
   };
 
@@ -141,7 +143,8 @@ export default function Fight({ fight, now, onFight, onJudge }: Props) {
         {error && <p className="error" role="alert">{error}</p>}
         {!over && (
           <div className="row spread">
-            <SureButton className="btn plain" sure={`Sure? ${them.name} wins`} onSure={() => finish("concede")}>I give up, you win</SureButton>
+            {/* Nobody can win before both have written. */}
+            {count > 1 && <SureButton className="btn plain" sure={`Sure? ${them.name} wins`} onSure={() => finish("concede")}>I give up, you win</SureButton>}
             <span className="small">Everyone can read this.</span>
           </div>
         )}

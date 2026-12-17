@@ -41,6 +41,20 @@ export function funny(c: Verdicts): number {
   return wins ? low / (1 + (z * z) / n) : 0;
 }
 
+/** How the judges see the viewer's own comeback against another one. */
+export function ownRuling({ judged, forA }: { judged: number; forA: number }, mine: Seat, other: string): string {
+  const votes = mine === "a" ? forA : judged - forA;
+  if (!judged) return "Nobody has judged these two yet.";
+  if (judged === 1) return votes ? "The only judge so far picked yours." : `The only judge so far picked ${other}. One judge is no judge.`;
+  if (votes === judged) return `All ${judged} judges picked yours.`;
+  if (votes * 2 === judged) return `Dead even: ${votes} against ${votes}.`;
+  return votes * 2 > judged ? `${votes} of ${judged} judges picked yours.` : `${judged - votes} of ${judged} judges picked ${other}. Judges have been wrong before.`;
+}
+
+const OUCH = ["Ouch.", "Demand a recount.", "Blame the weather.", "Yours was ahead of its time.", "A great day for humility.", "Your goat still believes in you."];
+/** Comfort after a lost duel, always the same one for the same duel. */
+export const ouch = (duel: string) => OUCH[parseInt(duel.slice(-6), 16) % OUCH.length];
+
 // With few judges a percentage says nothing, so those are told in numbers.
 const PERCENT_FROM = 10;
 

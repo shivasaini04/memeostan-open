@@ -3,6 +3,7 @@
 import { gameDb, type ThroneDoc } from "./db";
 import { people } from "./players";
 import { funny, pointsOf } from "./score";
+import { shared } from "./shared";
 import { atStake, today } from "./throne";
 import { dayAfter } from "./time";
 import { RANK_FROM, TITLES, type GameState, type Person, type Rank, type Side, type Title } from "./types";
@@ -45,20 +46,18 @@ export const leader = (d: ThroneDoc, ranked: Standing[], all: boolean): Standing
   ranked.find((s) => s.uid !== d.rulerUid && (all || s.side === "rebel")) ?? null;
 
 interface Race {
-  day: string;
   ruler: string | null;
-  until: number;
   points: Map<string, number>;
   ranks: Map<string, Standing>;
   heir: { uid: string; if: NonNullable<GameState["heir"]>["if"] } | null;
 }
-let race: Race | null = null;
-const KEEP_MS = 2000;
-
-/** Every open screen asks for titles, so they are kept for a moment. */
+/** Every open screen asks for titles. */
 export async function currentRace(): Promise<Race> {
   const d = await today();
-  if (race && race.day === d._id && race.ruler === d.rulerUid && race.until > Date.now()) return race;
+  return shared(`race:${d._id}`, 2000, () => runRace(d));
+}
+
+async function runRace(d: ThroneDoc): Promise<Race> {
   const { laws } = await gameDb();
   const [{ points, ranked }, written] = await Promise.all([
     standings(d),
@@ -66,17 +65,13 @@ export async function currentRace(): Promise<Race> {
   ]);
   const why = !d.rulerUid ? "empty" : atStake(d) ? "rebels win" : !written?.text && !d.partial ? "no law" : null;
   const next = why && leader(d, ranked, why !== "rebels win");
-  race = {
-    day: d._id,
+  return {
     ruler: d.rulerUid,
-    until: Date.now() + KEEP_MS,
     points,
     ranks: new Map(ranked.map((s) => [s.uid, s])),
     heir: next ? { uid: next.uid, if: why } : null,
   };
-  return race;
 }
-export const forgetRace = () => void (race = null);
 
 const level = (points: number) => POINTS_FOR.findLastIndex((n) => points >= n);
 

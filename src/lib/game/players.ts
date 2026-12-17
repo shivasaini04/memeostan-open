@@ -5,6 +5,7 @@ import { limit } from "./cast";
 import { gameDb, type PlayerDoc } from "./db";
 import { GameError } from "./errors";
 import { FACES, faceOf } from "./faces";
+import { forget } from "./shared";
 import { DAY_MS, dayOf, now, startOf } from "./time";
 import type { CitizenRecord } from "./types";
 
@@ -44,7 +45,8 @@ async function newFace(): Promise<string> {
 /** Current names and faces, so a change shows everywhere at once. */
 export async function people(uids: (string | null | undefined)[]): Promise<(uid: string, stored?: string) => { name: string; face: string }> {
   const { players } = await gameDb();
-  const docs = await players.find({ _id: { $in: [...new Set(uids)].filter((u) => typeof u === "string") } }).toArray();
+  const ids = [...new Set(uids)].filter((u) => typeof u === "string");
+  const docs = ids.length ? await players.find({ _id: { $in: ids } }).toArray() : [];
   const known = new Map(docs.map((p) => [p._id, p]));
   return (uid, stored = "A citizen") => ({ name: known.get(uid)?.name ?? stored, face: faceOf(uid, known.get(uid)?.face) });
 }
@@ -60,9 +62,30 @@ export async function changeMe(uid: string, ip: string, change: { face?: unknown
   const { face } = change;
   if (face !== undefined && !(typeof face === "string" && FACES.includes(face))) throw new GameError(400, "No such face.");
   if (face === undefined && change.newName !== true) throw new GameError(400, "Nothing to change.");
-  await limit(`me:${ip}`, 60);
+  await limit(`me:${ip}`, 500);
   await ensurePlayer(uid);
   await players.updateOne({ _id: uid }, { $set: typeof face === "string" ? { face } : { name: randomName() } });
+}
+
+/** Admin: whoever has this name gets another one. */
+export async function rename(name: unknown): Promise<number> {
+  const { players, throne } = await gameDb();
+  if (typeof name !== "string") throw new GameError(400, "Which name?");
+  const found = await players.find({ name }).toArray();
+  if (!found.length) throw new GameError(404, "Nobody has that name.");
+  for (const { _id } of found) {
+    const fresh = randomName();
+    await players.updateOne({ _id }, { $set: { name: fresh } });
+    // Days already settled keep the name in their own words.
+    await Promise.all([
+      throne.updateMany({ rulerUid: _id }, { $set: { rulerName: fresh } }),
+      throne.updateMany({ lawUid: _id }, { $set: { lawBy: fresh } }),
+      throne.updateMany({ "last.nextUid": _id }, { $set: { "last.next": fresh } }),
+      throne.updateMany({ "last.rulerUid": _id }, { $set: { "last.ruler": fresh } }),
+    ]);
+  }
+  forget();
+  return found.length;
 }
 
 export async function recordOf(uid: string | null): Promise<CitizenRecord> {

@@ -1,10 +1,11 @@
 // The state of the main screen.
 
-import { lawViews } from "./comebacks";
+import { isJudged, lawViews } from "./comebacks";
 import { gameDb } from "./db";
 import { endSilent, ownFight } from "./fights";
 import { history, yesterday } from "./news";
 import { percent } from "./score";
+import { shared } from "./shared";
 import { currentRace, nextTitle, persons, standings } from "./standings";
 import { atStake, count, ruleDay, today } from "./throne";
 import { DAY_MS, dayAfter, dayOf, now, startOf } from "./time";
@@ -17,14 +18,15 @@ export async function getState(uid: string | null): Promise<GameState> {
   const d = await today();
   const midnight = startOf(d._id);
   if (uid) await endSilent();
-  const [player, ballot, written, past, race, fight, laws] = await Promise.all([
+  const [player, ballot, written, past, race, fight, laws, judging] = await Promise.all([
     uid ? db.players.findOne({ _id: uid }) : null,
     uid ? db.ballots.findOne({ _id: `${d._id}:${uid}` }) : null,
     d.rulerUid ? db.laws.findOne({ _id: dayAfter(d._id), uid: d.rulerUid }) : null,
-    history(),
+    shared("history", 10_000, history),
     currentRace(),
     uid ? ownFight(uid) : null,
     lawViews(d, uid),
+    isJudged(uid),
   ]);
   const who = await persons([d.rulerUid, d.lawUid, uid, race.heir?.uid]);
   const shown = (id: string, stored?: string) => {
@@ -35,10 +37,12 @@ export async function getState(uid: string | null): Promise<GameState> {
   const isRuler = !!uid && d.rulerUid === uid;
   const wroteLaw = !!uid && d.lawUid === uid;
   let split: GameState["split"] = null;
+  let first = false;
   if (ballot || wroteLaw) {
-    const votes = await count(d._id);
+    const votes = await shared(`count:${d._id}`, 1000, () => count(d._id));
     const total = votes.obey + votes.rebel;
     split = { ...percent(votes), total: total >= SHOW_TOTAL_FROM ? total : null };
+    first = !!ballot && total === 1;
   }
 
   const author = d.lawUid ? shown(d.lawUid, d.lawBy ?? undefined) : null;
@@ -59,7 +63,9 @@ export async function getState(uid: string | null): Promise<GameState> {
           rank: rank ? { place: rank.place, side: rank.side, comeback: rank.comeback } : null }
       : null,
     split,
+    first,
     laws,
+    judging,
     fight,
     heir: race.heir && { name: shown(race.heir.uid).name, if: race.heir.if, mine: race.heir.uid === uid },
     nextLaw: isRuler ? (written?.text ?? null) : null,

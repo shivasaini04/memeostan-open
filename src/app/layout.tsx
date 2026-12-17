@@ -6,9 +6,9 @@ import "./globals.css";
 const display = Lilita_One({ weight: "400", subsets: ["latin"], variable: "--display" });
 const body = Nunito_Sans({ subsets: ["latin"], variable: "--body" });
 
-const title = "Memeostan: obey or rebel?";
+const title = "Memeostan: which comeback is funnier?";
 const description =
-  "Pick a side on today’s silly law. Beat the other side’s line with one comeback. Strangers judge whose is funnier, and the funniest rebel can take the throne.";
+  "One silly law a day. Obey or rebel, then beat the other side with one comeback. Strangers judge whose is funnier. No sign-up.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

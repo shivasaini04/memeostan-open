@@ -97,7 +97,7 @@ export async function react(uid: string, ip: string, id: unknown, emoji: unknown
     item = f._id;
   }
   await limit(`react:${uid}`, 60);
-  await limit(`reacts:${ip}`, 300);
+  await limit(`reacts:${ip}`, 3000);
   await ensurePlayer(uid);
   const _id = `${item}:${uid}`;
   await reactions

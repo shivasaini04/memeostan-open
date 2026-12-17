@@ -5,6 +5,7 @@ import { STATE_POLL_MS } from "@/lib/game/timing";
 import { HELP, type FightView, type GameState, type Live, type NewsItem, type Side } from "@/lib/game/types";
 import Choose from "./Choose";
 import { api, buzz, post } from "./client";
+import DuelSheet from "./DuelSheet";
 import CrownCard from "./CrownCard";
 import CitizenSheet from "./CitizenSheet";
 import Face from "./Face";
@@ -80,6 +81,10 @@ export default function Game({ initial }: { initial: GameState | null }) {
     latest.current = state;
   });
   const view = !playing ? null : chosen?.day === day ? chosen.view : firstView(state);
+  const showing = useRef(view);
+  useEffect(() => {
+    showing.current = view;
+  });
   useEffect(() => {
     if (playing) setChosen((was) => (was?.day === day ? was : { day, view: firstView(latest.current!) }));
   }, [playing, day]);
@@ -89,9 +94,11 @@ export default function Game({ initial }: { initial: GameState | null }) {
   const onFight = useCallback((next: FightView) => {
     setFight((was) => (was && was.id === next.id && was.v > next.v ? was : next));
   }, []);
+  const before = useRef<{ view: View; top: number } | null>(null); // what the viewer was doing
   const startFight = useCallback((next: FightView) => {
+    before.current = showing.current && showing.current.at !== "fight" ? { view: showing.current, top: window.scrollY } : null;
     onFight(next);
-    setLive(null);
+    setLive(undefined);
     setChosen({ day: latest.current?.law.day ?? "", view: { at: "fight" } });
     buzz([30, 50, 30]);
     window.scrollTo({ top: 0 });
@@ -99,16 +106,34 @@ export default function Game({ initial }: { initial: GameState | null }) {
 
   const [notices, setNotices] = useState<NewsItem[]>([]);
   const [fresh, setFresh] = useState(0);
-  const [live, setLive] = useState<Live | null>(null);
-  useNews(!!state?.me, initial?.now ?? 0, (news) => {
+  const [live, setLive] = useState<Live | null | undefined>(undefined); // undefined: not asked yet
+  const offered = useRef("");
+  const [duel, setDuel] = useState("");
+  useNews(!!state?.me, initial?.now ?? 0, offered, (news) => {
+    setState((was) => (was && was.judging !== news.judging ? { ...was, judging: news.judging } : was));
     if (news.fresh) setFresh((n) => n + 1);
     if (news.live?.kind === "open" && view && view.at !== "fight") {
-      void post<{ fight: FightView }>("/api/game/live", { id: news.live.id }).then((r) => startFight(r.fight)).catch(() => {});
+      void post<{ fight: FightView }>("/api/game/live", { id: news.live.id }).then((r) => r.fight.status === "open" && startFight(r.fight)).catch(() => {});
     } else setLive(news.live);
     if (!news.items.length) return;
     setNotices((all) => [...all, ...news.items]);
     void refresh();
   });
+
+  const gone = useRef("");
+  /** Over before both have written: no winner, and the viewer goes on with what they were doing. */
+  const onArgued = (next: FightView, iLeft = false) => {
+    if (next.status !== "over" || next.lines.length > 1) return onFight(next);
+    if (gone.current === next.id) return; // a late answer
+    gone.current = next.id;
+    const them = next[next.mine === "a" ? "b" : "a"];
+    const text = iLeft ? "You left. No winner." : next.end === "silence" && next.turn === next.mine ? "Time ran out. No winner." : `${them.name} had to go. No winner.`;
+    setNotices((all) => [...all, { id: `gone:${next.id}`, kind: "note", about: next.id, who: them, text }]);
+    setFight(null);
+    const back = before.current ?? { view: firstView({ ...latest.current!, fight: null }), top: 0 };
+    setChosen({ day, view: back.view });
+    requestAnimationFrame(() => window.scrollTo({ top: back.top, behavior: "instant" }));
+  };
 
   /** Counts a verdict for the viewer's own latest comeback at once; the server does the same. */
   const promoted = useRef(false);
@@ -120,11 +145,15 @@ export default function Game({ initial }: { initial: GameState | null }) {
     setState((was) => was && { ...was, laws: was.laws.map((l) => (l.mine?.id === own.id ? { ...l, mine: { ...l.mine, helped: l.mine.helped + 1 } } : l)) });
   };
   const unanswered = (state?.laws ?? []).filter((l) => !l.mine); // lines the viewer has not answered
-  const choose = () => (unanswered[0]?.id === "law" ? go({ at: "write", law: "law", side: state!.me?.vote ?? "obey" }) : go({ at: "choose" }));
+  const choose = () => {
+    promoted.current = false;
+    if (unanswered[0]?.id === "law") go({ at: "write", law: "law", side: state!.me?.vote ?? "obey" });
+    else go({ at: "choose" });
+  };
   const onNext = () => {
     if (!promoted.current) return;
-    promoted.current = false;
     if (unanswered.length) choose();
+    promoted.current = false;
   };
 
   useEffect(() => {
@@ -213,7 +242,7 @@ export default function Game({ initial }: { initial: GameState | null }) {
                 <button className="link" onClick={() => go({ at: "judge" })}>Not now. Judge what others said</button>
               </>
             )}
-            {view?.at === "fight" && fight && <Fight fight={fight} now={now} onFight={onFight} onJudge={() => go({ at: "judge" })} />}
+            {view?.at === "fight" && fight && <Fight fight={fight} now={now} onFight={onArgued} onJudge={() => go({ at: "judge" })} />}
             {view?.at === "choose" && unanswered.length > 0 && (
               <>
                 <Choose laws={unanswered} onSide={(law, side) => go({ at: "write", law: law.id, side })} />
@@ -225,6 +254,7 @@ export default function Game({ initial }: { initial: GameState | null }) {
               <div className="column judging" hidden={view.at !== "judge"}>
                 <Queue {...state} />
                 <Judge
+                  hidden={view.at !== "judge"}
                   fresh={fresh}
                   onJudged={onJudged}
                   onNext={onNext}
@@ -233,8 +263,8 @@ export default function Game({ initial }: { initial: GameState | null }) {
                 {unanswered.length > 0 && <button className="slim purple" onClick={choose}><strong>{unanswered[0].id === "law" ? "Write your comeback" : "Beat another line"}</strong></button>}
               </div>
             )}
-            {view && view.at !== "fight" && <Offer live={live} onOpen={startFight} />}
-            {view && view.at !== "fight" && view.at !== "write" && <Yours {...state} />}
+            {view && view.at !== "fight" && <Offer live={live} offered={offered} inPage={view.at === "write"} onOpen={startFight} />}
+            {view && view.at !== "fight" && view.at !== "write" && <Yours {...state} onDuel={setDuel} />}
             {!atTop && vote}
             {(!view || view.at === "judge") && <RulerCard {...state} />}
           </>
@@ -244,8 +274,9 @@ export default function Game({ initial }: { initial: GameState | null }) {
       <Notices
         waiting={notices}
         onTake={(taken) => setNotices((all) => all.filter((n) => !taken.includes(n)))}
-        onOpen={() => document.querySelector(".yours")?.scrollIntoView({ block: "center" })}
+        onOpen={(id) => (id ? setDuel(id) : document.querySelector(".yours")?.scrollIntoView({ block: "center" }))}
       />
+      {duel && <DuelSheet key={duel} id={duel} onClose={() => setDuel("")} />}
       {showMe && me && <CitizenSheet me={me} onState={commit} onClose={() => setShowMe(false)} />}
     </>
   );

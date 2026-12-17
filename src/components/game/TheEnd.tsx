@@ -7,9 +7,9 @@ import { useLocalTime } from "./useLocalTime";
 export default function TheEnd({ state, onWrite }: { state: GameState; onWrite: (() => void) | null }) {
   const back = useLocalTime(state.nextLawAt);
   return (
-    <div className="card">
-      <h2 role="status">You have judged everything there is</h2>
-      <p>Each new comeback brings new duels here. Six new laws come at {back}.</p>
+    <div className="card the-end">
+      <h2 role="status">You have seen every comeback</h2>
+      <p>No repeats here. The next one shows up as soon as somebody writes it. Six new laws come at {back}.</p>
       {onWrite ? (
         <button className="next" onClick={onWrite}>Beat another line</button>
       ) : (

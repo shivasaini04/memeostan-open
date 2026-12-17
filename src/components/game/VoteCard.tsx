@@ -42,9 +42,9 @@ function Next({ law, me, ruler, nextLawAt }: GameState) {
   );
 }
 
-const title = ({ split, me }: GameState) =>
+const title = ({ split, me, first }: GameState) =>
   me?.vote
-    ? `${split![me.vote]}% ${me.vote === "rebel" ? "rebelled" : "obeyed"} with you`
+    ? first ? `You are the first to ${me.vote} today` : `${split![me.vote]}% ${me.vote === "rebel" ? "rebelled" : "obeyed"} with you`
     : split!.obey + split!.rebel
       ? `${split!.rebel}% rebel against your law`
       : "No votes on your law yet";

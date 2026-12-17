@@ -4,7 +4,8 @@ import { limit } from "./cast";
 import { gameDb, isDuplicate, type ReportKind } from "./db";
 import { GameError } from "./errors";
 import { palaceLaw } from "./laws";
-import { forgetRace } from "./standings";
+import { people } from "./players";
+import { forget } from "./shared";
 import { now } from "./time";
 
 const HIDE_AT = 3; // different citizens, each on a different network
@@ -28,7 +29,7 @@ async function check({ kind, id }: { kind: ReportKind; id: string }, uid: string
 export async function report(uid: string, ip: string, kindOf: unknown, idOf: unknown): Promise<void> {
   const it = target(kindOf, idOf);
   await check(it, uid);
-  await limit(`report:${ip}`, 30);
+  await limit(`report:${ip}`, 60);
   const { comebacks, reports, fights, throne } = await gameDb();
   try {
     await reports.insertOne({ _id: `${it.kind}:${it.id}:${uid}`, kind: it.kind, item: it.id, uid, ip, at: now() });
@@ -42,7 +43,7 @@ export async function report(uid: string, ip: string, kindOf: unknown, idOf: unk
   if (it.kind === "today") await throne.updateOne(open, { $set: { flagged: true } });
   else if (it.kind === "comeback") await comebacks.updateOne(open, { $set: { hidden: true } });
   else await fights.updateOne(open, { $set: { hidden: true } });
-  forgetRace();
+  forget();
 }
 
 export interface Reported {
@@ -81,6 +82,32 @@ export async function listReported(): Promise<Reported[]> {
   return items.filter((item) => item !== null);
 }
 
+/** Admin: gone from every screen at once, until it is restored. */
+export async function hide(kindOf: unknown, idOf: unknown): Promise<void> {
+  const { kind, id } = target(kindOf, idOf);
+  if (kind === "today") throw new GameError(400, "A law can only be deleted; the palace then writes one.");
+  const { comebacks, fights } = await gameDb();
+  const there = { _id: id, deleted: { $ne: true } };
+  const set = { $set: { hidden: true } };
+  const { matchedCount } = kind === "comeback" ? await comebacks.updateOne(there, set) : await fights.updateOne(there, set);
+  if (!matchedCount) throw new GameError(404, "No such item.");
+  forget();
+}
+
+/** Admin: the latest of what citizens wrote, with the ids that the other commands take. */
+export async function listRecent() {
+  const { comebacks, fights } = await gameDb();
+  const [said, argued] = await Promise.all([
+    comebacks.find({ uid: { $type: "string" }, deleted: { $ne: true } }).sort({ at: -1 }).limit(100).toArray(),
+    fights.find({ "lines.0": { $exists: true }, deleted: { $ne: true } }).sort({ touched: -1 }).limit(50).toArray(),
+  ]);
+  const who = await people([...said.map((c) => c.uid), ...argued.flatMap((f) => [f.a, f.b])]);
+  return [
+    ...said.map((c) => ({ kind: "comeback", id: c._id, at: c.at, names: [who(c.uid!).name], text: c.text, hidden: !!c.hidden })),
+    ...argued.map((f) => ({ kind: "fight", id: f._id, at: f.touched, names: [who(f.a).name, who(f.b).name], text: f.lines.map((l) => l.text).join(" / "), hidden: !!f.hidden })),
+  ].sort((x, y) => y.at - x.at);
+}
+
 /** Admin: back for everyone, and reports can no longer hide it. */
 export async function restore(kindOf: unknown, idOf: unknown): Promise<void> {
   const { kind, id } = target(kindOf, idOf);
@@ -92,7 +119,7 @@ export async function restore(kindOf: unknown, idOf: unknown): Promise<void> {
       ? await throne.updateOne({ _id: id }, { $set: { cleared: true }, $unset: { flagged: "" } })
       : kind === "comeback" ? await comebacks.updateOne(there, back) : await fights.updateOne(there, back);
   if (!matchedCount) throw new GameError(404, "No such item.");
-  forgetRace();
+  forget();
 }
 
 /**
@@ -117,5 +144,5 @@ export async function remove(kindOf: unknown, idOf: unknown): Promise<void> {
   else found = (await fights.updateOne(there, { $set: { ...dead, lines: [], status: "over", touched: now() }, $unset: { winner: "" } })).matchedCount;
   if (!found) throw new GameError(404, "No such item.");
   await Promise.all([reports.deleteMany({ kind, item: id }), reactions.deleteMany({ item: id })]);
-  forgetRace();
+  forget();
 }

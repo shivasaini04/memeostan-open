@@ -10,6 +10,7 @@ import { useSaver } from "./useSaver";
 const LOW = 3; // fetch more when this few cards are left
 
 type Props = {
+  hidden: boolean; // the viewer is doing something else
   fresh: number; // changes when something new is at the front of the queue
   onJudged: () => void;
   onNext: () => void;
@@ -17,7 +18,7 @@ type Props = {
 };
 
 /** What others said, one card at a time. */
-export default function Judge({ fresh, onJudged, onNext, end: atEnd }: Props) {
+export default function Judge({ hidden, fresh, onJudged, onNext, end: atEnd }: Props) {
   const [cards, setCards] = useState<Card[]>([]);
   const [end, setEnd] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -44,7 +45,9 @@ export default function Judge({ fresh, onJudged, onNext, end: atEnd }: Props) {
     loading.current = true;
     const keep = renew ? held.current.slice(0, 1) : held.current;
     try {
-      const skip = [...keep.map((c) => c.id), ...done.current.slice(-8)];
+      // In the order they were shown, so that the same line does not come back too soon.
+      const last = done.current.slice(-20);
+      const skip = [...last.filter((id) => !keep.some((c) => c.id === id)), ...keep.map((c) => c.id)];
       const { cards: more } = await api<{ cards: Card[] }>(`/api/game/stack?skip=${skip.join(",")}`);
       setCards((all) => {
         const stay = renew ? all.slice(0, 1) : all;
@@ -71,6 +74,11 @@ export default function Judge({ fresh, onJudged, onNext, end: atEnd }: Props) {
     const again = setInterval(() => document.visibilityState === "visible" && void load(false), failed ? 4000 : 30_000);
     return () => clearInterval(again);
   }, [end, failed, load]);
+
+  // Who comes back from writing wants the next pair, not the one they have judged.
+  useEffect(() => {
+    if (hidden) setCards((all) => (all[0]?.pick ? all.slice(1) : all));
+  }, [hidden]);
 
   const section = useRef<HTMLElement>(null);
   const card = cards[0];

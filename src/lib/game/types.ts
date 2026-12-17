@@ -30,6 +30,13 @@ export interface LineView {
   by: { name: string; face: string } | null; // the ruler who wrote it; null = the palace
 }
 
+/** A comeback that met the viewer's in a duel. */
+export interface Met {
+  duel: string;
+  who: Person | null; // null = the palace jester
+  text: string;
+}
+
 /** The viewer's own comeback. */
 export interface ComebackView {
   id: string;
@@ -39,6 +46,8 @@ export interface ComebackView {
   at: number;
   helped: number; // duels the viewer judged since: with HELP of them it goes to the front
   duel: string | null; // a pair with it, to share
+  won: Met | null; // the latest it beat
+  lost: Met | null; // the latest that beat it
 }
 export const HELP = 3;
 export const RANK_FROM = 5; // verdicts
@@ -105,9 +114,11 @@ export type Live =
 /** Something that happened to the viewer's comebacks and arguments. */
 export interface NewsItem {
   id: string;
-  kind: "win" | "loss" | "reaction" | "judging" | "result";
+  kind: "win" | "loss" | "reaction" | "judging" | "result" | "note"; // note: made by the screen itself
   about: string; // the comeback or the argument
   who: Person | null; // the other one; null = the palace jester
+  duel?: string; // of a win or a loss: to look at it
+  text?: string; // the other comeback, or the note
   emoji?: Reaction;
   result?: { won: boolean; votes: number; judged: number }; // of an argument: votes for the winner
 }
@@ -116,6 +127,7 @@ export interface News {
   items: NewsItem[]; // oldest first
   fresh: boolean; // there are new comebacks at the front of the queue
   live: Live | null;
+  judging: boolean; // somebody else is judging right now
 }
 
 export interface Rank { place: number; side: Side; comeback: string } // "3rd funniest rebel"
@@ -140,7 +152,9 @@ export interface GameState {
   }) | null;
   // Percentages. Only for those who voted, or who wrote the law.
   split: { obey: number; rebel: number; total: number | null } | null; // total from 20 votes up
+  first: boolean; // the viewer's vote is the only one so far
   laws: LawView[]; // today's law and five side laws
+  judging: boolean; // somebody else is judging right now
   fight: FightView | null; // the viewer is in a live argument
   // Who would take the throne tonight. if: what has to happen first.
   heir: { name: string; mine: boolean; if: "rebels win" | "no law" | "empty" } | null;
@@ -164,7 +178,8 @@ export interface CitizenRecord {
 //   GET  /api/game/stack?skip=id,id     -> { cards: Card[] }  the next few to judge; empty = all judged
 //   POST /api/game/judge   {id,pick}    -> { card }         a or b; once, final
 //   POST /api/game/react   {id,emoji}   -> { ok: true }     to the comeback you picked, or to both who argued
-//   GET  /api/game/news?since=now       -> News             asked every few seconds
+//   GET  /api/game/duel?id=x-y          -> { card: DuelView }
+//   GET  /api/game/news?since=now&with= -> News             asked every few seconds; with: whose offer is on the screen
 //   POST /api/game/ask     {to}         -> { fight }        asks someone who is here for a live argument
 //   POST /api/game/answer  {id,yes}     -> { fight }        yes starts it
 //   POST /api/game/say     {id,text}    -> { fight }        the next line

@@ -7,6 +7,7 @@ import { ensurePlayer } from "./players";
 import { getDuel, write } from "./comebacks";
 import { checkLaw, checkLine, COMEBACK_MAX } from "./laws";
 import { checkSide } from "./lines";
+import { forget } from "./shared";
 import { record } from "./stats";
 import { getState } from "./store";
 import { enthrone, today } from "./throne";
@@ -24,6 +25,7 @@ export async function vote(uid: string, ip: string, input: unknown) {
     { _id: `${day}:${uid}`, day, uid, ip, side, at: now() },
     "You already voted today. Votes are final.",
   );
+  forget(`count:${day}`);
   await ensurePlayer(uid);
   await record("vote", uid);
   return { state: await getState(uid) };
