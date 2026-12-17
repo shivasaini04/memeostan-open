@@ -82,8 +82,8 @@ async function claim(uid: string, d: ThroneDoc, topic: string, side: Side): Prom
     .limit(50)
     .toArray();
   const seen = new Set((await players.find({ _id: { $in: waiting.map((f) => f.a) }, seen: { $gt: now() - liveMs() } }).toArray()).map((p) => p._id));
-  // The ruler first, then whoever is here to answer back, then the longest waiting.
-  const rank = (f: FightDoc) => (f.a === d.rulerUid ? 0 : seen.has(f.a) ? 1 : 2);
+  // Whoever is here to answer back first, then the rest; the ruler ahead of others in each. Then the longest waiting.
+  const rank = (f: FightDoc) => (seen.has(f.a) ? 0 : 2) + (f.a === d.rulerUid ? 0 : 1);
   for (const f of waiting.sort((x, y) => rank(x) - rank(y))) {
     const held = await fights.findOneAndUpdate(
       { _id: f._id, status: "waiting", ...visible, ...free(uid) },
