@@ -100,7 +100,7 @@ export async function restore(kindOf: unknown, idOf: unknown): Promise<void> {
  * the votes stay, but the ruler is no longer at stake for it.
  */
 export async function remove(kindOf: unknown, idOf: unknown): Promise<void> {
-  const { rivals, replies, reports, throne } = await gameDb();
+  const { rivals, replies, reactions, reports, throne } = await gameDb();
   const it = await target(kindOf, idOf);
   let found = 0;
   const lawId = it.kind === "today" ? (await throne.findOne({ _id: it.id }))?.lawId : it.kind === "law" ? it.id : null;
@@ -112,7 +112,7 @@ export async function remove(kindOf: unknown, idOf: unknown): Promise<void> {
   if (lawId) {
     const gone = { $set: { hidden: true, deleted: true, text: "", key: `deleted:${lawId}` } };
     found += (await rivals.updateOne({ _id: lawId, day: { $type: "string" } }, gone)).matchedCount;
-    await replies.deleteMany({ lawId });
+    await Promise.all([replies.deleteMany({ lawId }), reactions.deleteMany({ lawId })]);
   }
   if (!found) throw new GameError(404, "No such item.");
   await reports.deleteMany({ $or: [{ kind: it.kind, item: it.id }, { kind: "law", item: lawId ?? "" }] });

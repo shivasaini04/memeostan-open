@@ -2,7 +2,7 @@
 
 import type { Binary, Db } from "mongodb";
 import { connectToDatabase } from "../mongodb";
-import type { Side } from "./types";
+import type { Reaction, Side } from "./types";
 
 export interface PlayerDoc {
   _id: string; // the cookie uid; never sent to other players
@@ -57,6 +57,14 @@ export interface JudgmentDoc {
   ip: string;
   slot: number; // unique per law and IP
   side: Side;
+  at: number;
+}
+/** One citizen's reaction to another's law; a new one replaces it. */
+export interface ReactionDoc {
+  _id: string; // `${lawId}:${uid}`
+  lawId: string;
+  uid: string;
+  emoji: Reaction;
   at: number;
 }
 export interface ReplyDoc {
@@ -137,6 +145,7 @@ const collections = (db: Db) => ({
   upvotes: db.collection<{ memeId: string }>("g_votes"),
   rivals: db.collection<RivalDoc>("g_rivals"),
   judgments: db.collection<JudgmentDoc>("g_judgments"),
+  reactions: db.collection<ReactionDoc>("g_reactions"),
   replies: db.collection<ReplyDoc>("g_replies"),
   reports: db.collection<ReportDoc>("g_reports"),
   ballots: db.collection<BallotDoc>("g_ballots"),
@@ -159,10 +168,14 @@ export async function gameDb() {
       // Only citizens' laws have a day.
       c.rivals.createIndex({ day: 1, uid: 1 }, { unique: true, partialFilterExpression: { day: { $type: "string" } } }),
       c.rivals.createIndex({ day: 1, key: 1 }, { unique: true, partialFilterExpression: { day: { $type: "string" } } }),
-      c.rivals.createIndex({ uid: 1 }),
+      c.rivals.createIndex({ uid: 1, at: -1 }),
+      c.rivals.createIndex({ day: 1, at: -1 }),
       c.judgments.createIndex({ lawId: 1, ip: 1, slot: 1 }, { unique: true }),
       c.judgments.createIndex({ uid: 1, at: -1 }),
+      c.judgments.createIndex({ lawId: 1, at: 1 }),
+      c.reactions.createIndex({ lawId: 1, at: 1 }),
       c.replies.createIndex({ lawId: 1, at: 1 }),
+      c.replies.createIndex({ uid: 1, at: -1 }),
       c.reports.createIndex({ kind: 1, item: 1, ip: 1 }),
       c.reports.createIndex({ uid: 1, at: -1 }),
       c.stats.createIndex({ day: 1 }),

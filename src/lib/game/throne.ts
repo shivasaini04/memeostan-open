@@ -72,7 +72,7 @@ async function close(d: ThroneDoc, current: string): Promise<ThroneDoc> {
   // without one a random voter rules, whichever side they took, under a palace law.
   // A fallen ruler's law for tomorrow falls with them.
   const since = startOf(day);
-  const won = await bestRival(d._id, d.rulerUid);
+  const [won] = await inLine(d._id, d.rulerUid);
   let nextUid = won?.uid ?? null;
   if (!won) {
     const [drawn] = await ballots
@@ -96,18 +96,15 @@ async function close(d: ThroneDoc, current: string): Promise<ThroneDoc> {
 
 const MIN_JUDGMENTS = 3;
 
-/** The day's best liked citizen law that people can still see, not by `except`. */
-async function bestRival(day: string, except: string | null): Promise<RivalDoc | null> {
+/** The day's laws in line for the throne, best liked first. Only those people can still see, none by `except`. */
+export async function inLine(day: string, except: string | null): Promise<RivalDoc[]> {
   const { rivals } = await gameDb();
   const laws = await rivals
     .find({ day, hidden: { $ne: true }, uid: { $ne: except ?? "" }, judged: { $gte: MIN_JUDGMENTS }, obey: { $gte: 1 } })
     .sort({ at: 1, _id: 1 })
     .toArray();
-  // Only a better law replaces an earlier one, so ties go to the earliest.
-  return laws.reduce<RivalDoc | null>(
-    (best, law) => (best && liking(best.obey, best.judged) >= liking(law.obey, law.judged) ? best : law),
-    null,
-  );
+  // Sorting keeps the order of equals, so ties go to the earliest.
+  return laws.sort((a, b) => liking(b.obey, b.judged) - liking(a.obey, a.judged));
 }
 
 const palace = (day: string) => ({ law: palaceLaw(day), lawBy: null, lawUid: null });

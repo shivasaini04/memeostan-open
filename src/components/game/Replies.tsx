@@ -7,7 +7,7 @@ import Face from "./Face";
 import ReportButton from "./ReportButton";
 
 /** The public replies under a law, with a box to add one. */
-export default function Replies({ lawId, onCount }: { lawId: string; onCount?: (n: number) => void }) {
+export default function Replies({ lawId }: { lawId: string }) {
   const [replies, setReplies] = useState<ReplyView[] | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -26,7 +26,6 @@ export default function Replies({ lawId, onCount }: { lawId: string; onCount?: (
     try {
       const { replies } = await post<{ replies: ReplyView[] }>("/api/game/reply", { lawId, text });
       setReplies(replies);
-      onCount?.(replies.length);
       setText("");
     } catch (err) {
       setError((err as Error).message);

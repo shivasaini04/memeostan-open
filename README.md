@@ -10,8 +10,8 @@ votes obey or rebel. If rebels win, the best rival law takes the throne. It coul
 ## How it works
 
 - **One law a day, one tap.** Obey or rebel. The split is shown after you vote.
-- **Then the stack.** Judge strangers' laws with the same tap, one card at a time.
-- **Write your own law**, once a day, and watch strangers judge it.
+- **Then the stack.** Judge strangers' laws with the same tap, see what others made of them, react and reply.
+- **Write your own law**, once a day. It reaches every open screen in seconds, and their verdicts drop in while you play.
 - **The ruler falls** when more people rebel than obey (3 votes or more). A tie keeps them.
 - **The best liked law wins:** it is tomorrow's law, and its writer is the new ruler. No good law? A random voter.
 - **The ruler writes** tomorrow's law. No law, and they fall asleep and lose the throne.
@@ -29,6 +29,9 @@ docker compose up -d            # MongoDB on 127.0.0.1:27017
 cp .env.example .env.local
 npm run dev                     # http://localhost:3000
 ```
+
+For a demo day in full swing, set `MONGODB_URI=mongodb://127.0.0.1:27017/memeostan_dev` in `.env.local` and run
+`node scripts/seed-demo.mjs`. It resets that database, and refuses any other.
 
 | Variable | Purpose |
 | --- | --- |

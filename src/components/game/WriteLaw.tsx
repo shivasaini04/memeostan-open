@@ -5,10 +5,10 @@ import type { GameState } from "@/lib/game/types";
 import { post } from "./client";
 import Face from "./Face";
 
-type Props = { me: NonNullable<GameState["me"]>; focus: boolean; onState: (s: GameState) => void; onSkip: () => void };
+type Props = { me: NonNullable<GameState["me"]>; onState: (s: GameState) => void; onSkip: () => void };
 
 /** A citizen's one law a day. */
-export default function WriteLaw({ me, focus, onState, onSkip }: Props) {
+export default function WriteLaw({ me, onState, onSkip }: Props) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -35,7 +35,7 @@ export default function WriteLaw({ me, focus, onState, onSkip }: Props) {
         Write the law you would make.
         <textarea
           required
-          autoFocus={focus}
+          autoFocus
           rows={2}
           minLength={3}
           maxLength={120}

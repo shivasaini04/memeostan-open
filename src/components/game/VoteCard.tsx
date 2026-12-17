@@ -41,30 +41,43 @@ function Next({ law, me, ruler, nextLawAt }: GameState) {
   );
 }
 
-function Result({ state, focus }: { state: GameState; focus: boolean }) {
-  const { split, me } = state;
-  const heading = useRef<HTMLHeadingElement>(null);
-
-  // The button that was tapped is gone, so move on to what replaced it.
-  useEffect(() => {
-    if (focus) heading.current?.focus({ preventScroll: true });
-  }, [focus]);
-
-  if (!split || !me) return null;
-  const votes = split.obey + split.rebel > 0;
-  const title = me.vote
-    ? `${split[me.vote]}% ${me.vote === "rebel" ? "rebelled" : "obeyed"} with you`
-    : votes
-      ? `${split.rebel}% rebel against your law`
+const title = ({ split, me }: GameState) =>
+  me?.vote
+    ? `${split![me.vote]}% ${me.vote === "rebel" ? "rebelled" : "obeyed"} with you`
+    : split!.obey + split!.rebel
+      ? `${split!.rebel}% rebel against your law`
       : "No votes on your law yet";
 
+const Bar = ({ split, thin }: { split: NonNullable<GameState["split"]>; thin?: boolean }) => (
+  <div className={thin ? "split thin" : "split"} role="img" aria-label={`Obey ${split.obey}%, Rebel ${split.rebel}%`}>
+    <div style={{ width: `${split.obey + split.rebel ? split.obey : 50}%` }} />
+  </div>
+);
+
+/** Once voted, today's law is one slim line, so that the stack has the screen. */
+function Line({ state, focus, onOpen }: { state: GameState; focus: boolean; onOpen: () => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  // The button that was tapped is gone, so move on to what replaced it.
+  useEffect(() => {
+    if (focus) button.current?.focus({ preventScroll: true });
+  }, [focus]);
+  return (
+    <button ref={button} className="slim yellow today" aria-expanded={false} onClick={onOpen}>
+      <span className="clip">{state.law.text}</span>
+      <strong role="status">{title(state)}</strong>
+      <Bar split={state.split!} thin />
+      <span aria-hidden="true">▾</span>
+    </button>
+  );
+}
+
+function Result({ state }: { state: GameState }) {
+  const split = state.split!;
   return (
     <>
-      <h2 ref={heading} tabIndex={-1} className="result">{title}</h2>
+      <h2 className="result">{title(state)}</h2>
       <div>
-        <div className="split" role="img" aria-label={`Obey ${split.obey}%, Rebel ${split.rebel}%`}>
-          <div style={{ width: `${votes ? split.obey : 50}%` }} />
-        </div>
+        <Bar split={split} />
         <p className="split-row" aria-hidden="true">
           <span>Obey {split.obey}%</span>
           {split.total && <span>{split.total} votes</span>}
@@ -81,6 +94,7 @@ export default function VoteCard({ state, now, onState }: { state: GameState; no
   const [busy, setBusy] = useState<Side | null>(null);
   const [justVoted, setJustVoted] = useState("");
   const [error, setError] = useState("");
+  const [open, setOpen] = useState(false);
 
   async function vote(side: Side) {
     setBusy(side);
@@ -96,6 +110,7 @@ export default function VoteCard({ state, now, onState }: { state: GameState; no
   }
 
   const clock = <time className="clock">{countdown(state.nextLawAt - now)}</time>;
+  if (split && !open) return <Line state={state} focus={justVoted === law.day} onOpen={() => setOpen(true)} />;
   return (
     <section className={`card yellow ${split ? "voted" : ""}`} aria-labelledby="law-title">
       <div className="byline">
@@ -109,10 +124,11 @@ export default function VoteCard({ state, now, onState }: { state: GameState; no
       <h1 id="law-title" className={[...law.text].length > 60 ? "law long" : "law"}>{law.text}</h1>
       {split ? (
         <>
-          <Result state={state} focus={justVoted === law.day} />
+          <Result state={state} />
           <div className="row spread">
             <p className="small">Voting ends in {clock}</p>
             <ShareButton what={shareToday(state)} className="btn plain" />
+            <button className="btn plain" onClick={() => setOpen(false)}>Close</button>
           </div>
         </>
       ) : (

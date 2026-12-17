@@ -10,13 +10,14 @@ import { shareLaw, shareToday } from "../../components/game/client";
 import { connectToDatabase } from "../mongodb";
 import { crown, deleteMeme, recordShare, vote, writeLaw } from "./actions";
 import { FACES } from "./faces";
+import { news } from "./feed";
 import { FILLER, fillerFor, fillerId } from "./filler";
 import { palaceLaw, parseLaw, PREPARED } from "./laws";
 import { getMeme } from "./memes";
 import { changeMe, recordOf } from "./players";
 import { getReplies, reply } from "./replies";
 import { listReported, remove, report, restore } from "./reports";
-import { getLaw, judge, nextLaws, writeRival } from "./rivals";
+import { getLaw, judge, nextLaws, react, writeRival } from "./rivals";
 import { liking, percent, verdict } from "./score";
 import { dailyStats } from "./stats";
 import { getState } from "./store";
@@ -469,30 +470,145 @@ describe("rival laws", () => {
     expect((await getLaw(id, null))!.judged).toBe(30);
   });
 
-  it("say so instead of a percentage below five judgments", async () => {
-    const law = (await getLaw(await rival(1), null))!;
-    expect(verdict({ ...law, judged: 4, obey: 4 })).toMatch(/one of the first/);
-    expect(verdict({ ...law, judged: 5, obey: 3 })).toBe("60% would obey");
+  it("return the true count to whoever judges, also when others were faster", async () => {
+    const id = await rival(1);
+    await judged(id, 2, 1);
+    expect(await judge(uid(9), "a", id, "rebel")).toMatchObject({ id, judged: 4, obey: 2, side: "rebel" });
+  });
+
+  it("tell a judge what others made of it, in numbers first and in percent from 10", () => {
+    const say = (obey: number, rebel: number, side: Side, palace = false) => verdict({ judged: obey + rebel, obey, palace }, side);
+    expect(say(1, 0, "obey")).toBe("First verdict on this law. Its writer will see it.");
+    expect(say(0, 1, "rebel", true)).toBe("First verdict on this law.");
+    expect(say(3, 1, "obey")).toBe("You and 2 of 3 others would obey.");
+    expect(say(3, 1, "rebel")).toBe("You’re the only rebel so far.");
+    expect(say(1, 1, "obey")).toBe("You’re the only one who would obey so far.");
+    expect(say(0, 4, "rebel")).toBe("You and all 3 others rebelled.");
+    expect(say(3, 3, "rebel")).toBe("Split right down the middle: 3 obey, 3 rebel.");
+    expect(say(5, 5, "obey")).toBe("Split right down the middle.");
+    expect(say(12, 0, "obey")).toBe("Everyone obeys this one.");
+    expect(say(23, 2, "rebel")).toBe("You’re in the 8% who rebel.");
+    expect(say(13, 12, "obey")).toBe("Nearly even: 52% would obey, like you.");
+    expect(say(3, 17, "rebel")).toBe("85% rebel, like you.");
+    for (let n = 1; n <= 30; n++) for (let o = 0; o <= n; o++) {
+      if (o) expect(say(o, n - o, "obey")).not.toMatch(/NaN|undefined|\b0 of|-/);
+      if (o < n) expect(say(o, n - o, "rebel")).not.toMatch(/NaN|undefined|\b0 of|-/);
+    }
+  });
+
+  it("know their place in line for the throne, by the rule that decides it", async () => {
+    const place = async (who: number) => (await getState(uid(who))).myLaw!.place;
+    const good = await rival(1);
+    const better = await rival(2);
+    const hated = await rival(3);
+    await judged(good, 2, 0);
+    expect(await place(1)).toBeNull(); // too few verdicts
+    await judged(good, 1, 0);
+    await judged(better, 9, 0);
+    await judged(hated, 0, 5);
+    expect([await place(1), await place(2), await place(3)]).toEqual([2, 1, null]);
+    await remove("law", better);
+    expect(await place(1)).toBe(1);
+    t += DAY_MS;
+    expect(await isRuler(1)).toBe(true);
+  });
+});
+
+describe("news", () => {
+  const since = (who: number, at: number) => news(uid(who), at);
+
+  it("tells a writer about verdicts, reactions and replies, without saying whose verdict it was", async () => {
+    const id = await rival(1);
+    t += 60_000;
+    const start = t;
+    expect((await since(1, start)).items).toEqual([]);
+    t += 1000;
+    await judge(uid(2), "a", id, "rebel");
+    t += 10;
+    await react(uid(2), "a", id, "🍅");
+    t += 10;
+    await reply(uid(2), "a", id, "No.");
+    const { items, now } = await since(1, start);
+    const law = { id, text: "Law number 1.", mine: true };
+    expect(items).toMatchObject([
+      { kind: "verdict", law, side: "rebel" },
+      { kind: "reaction", law, emoji: "🍅", who: { name: await nameOf(2) } },
+      { kind: "reply", law, text: "No.", who: { name: await nameOf(2) } },
+    ]);
+    expect(items[0].who).toBeUndefined();
+    expect(JSON.stringify(items)).not.toContain(uid(2));
+    expect(new Set(items.map((i) => i.id)).size).toBe(3);
+    t += 10_000;
+    expect((await since(1, now + 5000)).items).toEqual([]);
+    expect((await since(3, start)).items).toEqual([]);
+    for (const bad of [null, "x", "-5", "1e99", "NaN"]) expect((await news(uid(1), bad)).now).toBe(t);
+    expect(await news(null, start)).toEqual({ now: t, items: [], fresh: [] });
+  });
+
+  it("tells those who replied what others answered after them, and nothing hidden", async () => {
+    const id = await rival(1);
+    const start = t;
+    await reply(uid(2), "a", id, "Before.");
+    t += 1000;
+    await reply(uid(3), "b", id, "Mine.");
+    t += 1000;
+    const list = await reply(uid(4), "c", id, "After.");
+    expect((await since(3, start)).items).toMatchObject([{ kind: "reply", text: "After.", law: { id, mine: false } }]);
+    expect((await since(2, start)).items).toHaveLength(2);
+    await remove("reply", list[2].id);
+    expect((await since(3, start)).items).toEqual([]);
+    await remove("law", id);
+    expect((await since(2, start)).items).toEqual([]);
+  });
+
+  it("brings a new law to everyone else at once, until 5 have judged it", async () => {
+    await rival(2, "Old news.");
+    t += 60_000;
+    const start = t;
+    t += 100;
+    const id = await rival(1);
+    expect((await since(3, start)).fresh).toMatchObject([{ id, side: null }]);
+    expect((await since(1, start)).fresh).toEqual([]); // their own
+    expect((await nextLaws(uid(3), []))[0].id).toBe(id);
+    await judge(uid(3), "a", id, "obey");
+    expect((await since(3, start)).fresh).toEqual([]);
+    await judged(id, 2, 2);
+    expect((await since(4, start)).fresh).toEqual([]);
+  });
+
+  it("allows one changeable reaction to another citizen's law", async () => {
+    const id = await rival(1);
+    await react(uid(2), "a", id, "😂");
+    await Promise.all(["👑", "👑", "👑"].map((e) => react(uid(2), "a", id, e)));
+    expect((await getState(uid(1))).myLaw!.reactions).toEqual([{ name: await nameOf(2), emoji: "👑" }]);
+    expect((await getLaw(id, uid(2)))!.reaction).toBe("👑");
+    await expect(react(uid(1), "a", id, "👑")).rejects.toMatchObject({ status: 403 });
+    for (const bad of ["💩", undefined, { $ne: "" }]) await expect(react(uid(2), "a", id, bad)).rejects.toMatchObject({ status: 400 });
+    const palace = (await nextLaws(uid(2), [])).find((l) => l.palace)!;
+    await expect(react(uid(2), "a", palace.id, "😂")).rejects.toMatchObject({ status: 404 });
+    const rush = await Promise.allSettled(Array.from({ length: 70 }, (_, i) => react(uid(2), "a", id, i % 2 ? "😂" : "🍅")));
+    expect(rush.filter((r) => r.status === "fulfilled").length).toBeLessThanOrEqual(56);
   });
 });
 
 describe("the stack", () => {
   const ids = async (who: number, skip: string[] = []) => (await nextLaws(uid(who), skip)).map((l) => l.id);
 
-  it("serves the least judged citizens' laws first, then the palace's, never one twice", async () => {
-    const old = [];
-    for (const n of [1, 2, 3, 4, 5]) {
-      old.push(await rival(n));
-      await judged(old[n - 1], 10, 0);
-    }
-    const fresh = [await rival(6), await rival(7)];
+  it("mixes new laws with the most divisive ones and spreads palace laws between them", async () => {
+    const even = await rival(1);
+    const loved = await rival(2);
+    await judged(even, 5, 5);
+    await judged(loved, 10, 0);
+    const older = await rival(6);
+    t += 1000;
+    const newest = await rival(7);
     const first = await nextLaws(uid(9), []);
-    expect(first).toHaveLength(8);
-    expect(new Set(first.slice(0, 2).map((l) => l.id))).toEqual(new Set(fresh));
-    expect(new Set(first.slice(2, 7).map((l) => l.id))).toEqual(new Set(old));
-    expect(first[7]).toMatchObject({ palace: true, name: "Palace", face: null });
+    expect(first).toHaveLength(9);
+    expect(first.map((l) => l.palace)).toEqual([false, false, true, false, false, true, true, true, true]);
+    expect(first.filter((l) => !l.palace).map((l) => l.id)).toEqual([newest, even, older, loved]);
+    expect(first[2]).toMatchObject({ name: "Palace", face: null });
     expect(first.every((l) => l.side === null && !l.mine)).toBe(true);
-    expect(await ids(6)).not.toContain(fresh[0]);
+    expect(await ids(6)).not.toContain(older);
 
     const seen: string[] = [];
     for (let batch = await ids(9); batch.length; batch = await ids(9, seen.slice(-20))) {
@@ -502,13 +618,13 @@ describe("the stack", () => {
       }
     }
     expect(new Set(seen).size).toBe(seen.length);
-    expect(seen).toHaveLength(7 + 15);
+    expect(seen).toHaveLength(4 + 15);
     expect(await ids(9)).toEqual([]);
     expect(await nextLaws(null, [])).toEqual([]);
   });
 
-  it("varies the order of equally judged laws", async () => {
-    for (let n = 1; n <= 6; n++) await rival(n);
+  it("varies the order of equally divisive laws", async () => {
+    for (let n = 1; n <= 6; n++) await judged(await rival(n), 3, 3);
     const orders = new Set<string>();
     for (let i = 0; i < 12; i++) orders.add((await ids(9)).slice(0, 6).join());
     expect(orders.size).toBeGreaterThan(1);
@@ -526,7 +642,7 @@ describe("the stack", () => {
     expect(new Set(days.flat()).size).toBe(FILLER.length);
 
     const batches = await Promise.all(Array.from({ length: 8 }, () => ids(9)));
-    expect(batches.every((b) => b.length === 8)).toBe(true);
+    expect(batches.every((b) => b.length === 9)).toBe(true);
     const id = fillerId(fillerFor(day())[0]);
     await judge(uid(9), "a", id, "obey");
     t += days.length * DAY_MS; // the same 15 come round

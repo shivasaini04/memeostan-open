@@ -1,35 +1,43 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { GameState, LawView, Side } from "@/lib/game/types";
+import type { GameState, LawView, NewsItem, Side } from "@/lib/game/types";
 import { api } from "./client";
 import LawCard from "./LawCard";
-import Replies from "./Replies";
-import Sheet from "./Sheet";
+import { QuickReply, Reactions } from "./Talk";
+import { useLocalTime } from "./useLocalTime";
 import { useSaver } from "./useSaver";
 import WriteLaw from "./WriteLaw";
 import YourLaw from "./YourLaw";
 
 const LOW = 4; // fetch more when this few cards are left
-const SHOW_MS = 1600; // how long a result stays before the next card
 const OFFER_AFTER = 3;
 
-type Props = { state: GameState; justVoted: boolean; onState: (s: GameState) => void };
+type Props = {
+  state: GameState;
+  justVoted: boolean;
+  fresh: LawView[]; // just written by others
+  onState: (s: GameState) => void;
+  onOpen: (law: NewsItem["law"]) => void;
+  onPosted: () => void;
+};
 
 /** Strangers' laws, one card at a time, and the citizen's own. */
-export default function Stack({ state, justVoted, onState }: Props) {
+export default function Stack({ state, justVoted, fresh, onState, onOpen, onPosted }: Props) {
   const me = state.me!;
   const [cards, setCards] = useState<LawView[]>([]);
   const [end, setEnd] = useState(false);
   const [failed, setFailed] = useState(false);
   const [judged, setJudged] = useState(0);
-  const [writing, setWriting] = useState<"no" | "offered" | "open" | "skipped">("no");
-  const [replying, setReplying] = useState(false);
-  const { save, note } = useSaver();
+  const [writing, setWriting] = useState(false);
   const seen = useRef(new Set<string>());
   const loading = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const [byKeyboard, setByKeyboard] = useState(false);
+
+  const change = useCallback((id: string, to: Partial<LawView>) => {
+    setCards((all) => all.map((law) => (law.id === id ? { ...law, ...to } : law)));
+  }, []);
+  // Others may have judged it since it was fetched; the saved count is the true one.
+  const { save, note } = useSaver(useCallback(({ id, judged, obey, replies, top }: LawView) => change(id, { judged, obey, replies, top }), [change]));
 
   const load = useCallback(async () => {
     if (loading.current) return;
@@ -37,10 +45,10 @@ export default function Stack({ state, justVoted, onState }: Props) {
     try {
       const skip = [...seen.current].slice(-50).join(",");
       const { laws } = await api<{ laws: LawView[] }>(`/api/game/stack?skip=${skip}`);
-      const fresh = laws.filter((l) => !seen.current.has(l.id));
-      fresh.forEach((l) => seen.current.add(l.id));
-      setCards((all) => [...all, ...fresh]);
-      setEnd(!fresh.length);
+      const more = laws.filter((l) => !seen.current.has(l.id));
+      more.forEach((l) => seen.current.add(l.id));
+      setCards((all) => [...all, ...more]);
+      setEnd(!more.length);
       setFailed(false);
     } catch {
       setFailed(true);
@@ -60,80 +68,77 @@ export default function Stack({ state, justVoted, onState }: Props) {
     return () => clearInterval(again);
   }, [end, failed, load]);
 
-  useEffect(() => () => clearTimeout(timer.current), []);
+  // A new law needs its first judges now: it comes right after the card on the screen.
+  useEffect(() => {
+    const more = fresh.filter((l) => !seen.current.has(l.id));
+    if (!more.length) return;
+    more.forEach((l) => seen.current.add(l.id));
+    setCards(([first, ...rest]) => (first ? [first, ...more, ...rest] : more));
+  }, [fresh]);
 
-  const canWrite = !me.isRuler && !state.myLaw;
-
-  function next(keyboard = byKeyboard) {
-    clearTimeout(timer.current);
-    setByKeyboard(keyboard);
-    setReplying(false);
-    setCards((all) => all.slice(1));
-    if (canWrite && writing === "no" && judged >= OFFER_AFTER) setWriting("offered");
-  }
-
-  function judge(side: Side, keyboard: boolean) {
+  function judge(side: Side) {
     const [law] = cards;
     save(law.id, side);
     setJudged((n) => n + 1);
-    setByKeyboard(keyboard);
-    setCards(([first, ...rest]) => [{ ...first, side, judged: first.judged + 1, obey: first.obey + (side === "obey" ? 1 : 0) }, ...rest]);
-    clearTimeout(timer.current);
+    change(law.id, { side, judged: law.judged + 1, obey: law.obey + (side === "obey" ? 1 : 0) });
   }
 
   const card = cards[0];
-  const offered = canWrite && writing === "offered";
+  const canWrite = !me.isRuler && !state.myLaw && (Math.max(judged, me.judged) >= OFFER_AFTER || (end && !card));
 
-  // The next card comes by itself, unless the reader stops it or prefers stillness.
-  const shown = card?.side ? card.id : null;
-  useEffect(() => {
-    if (!shown || replying || byKeyboard || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    timer.current = setTimeout(() => nextRef.current(), SHOW_MS);
-    return () => clearTimeout(timer.current);
-  }, [shown, replying, byKeyboard]);
-  // On a short screen, bring each new card into view; not while they write their law below.
+  // On a short screen, bring each new card into view.
   const section = useRef<HTMLElement>(null);
   const current = card?.id;
-  const follow = (justVoted || judged > 0) && writing !== "open";
+  const follow = justVoted || judged > 0;
   useEffect(() => {
     if (current && follow) section.current?.scrollIntoView({ block: "nearest" });
   }, [current, follow]);
 
-  const nextRef = useRef(next);
-  useEffect(() => {
-    nextRef.current = next;
-  });
+  function posted(next: GameState) {
+    setWriting(false);
+    onState(next);
+    onPosted();
+    section.current?.scrollIntoView({ block: "nearest" });
+  }
 
-  const form = <WriteLaw me={me} focus={byKeyboard || writing === "open"} onState={onState} onSkip={() => setWriting("skipped")} />;
   return (
     <>
       <section ref={section} className="column stack" aria-label="Laws to judge">
-        {offered ? (
-          form
-        ) : card ? (
-          <LawCard key={card.id} law={card} focus={byKeyboard && judged > 0} onJudge={judge} onReported={() => next()}>
-            <button className="btn plain" onClick={() => setReplying(true)}>Replies ({card.replies})</button>
-            <button className="btn grow" autoFocus={byKeyboard} onClick={(e) => next(e.detail === 0)}>Next</button>
+        {card ? (
+          <LawCard key={card.id} law={card} anywhere focus={judged > 0} onJudge={judge} onNext={() => setCards((all) => all.slice(1))} onReported={() => setCards((all) => all.slice(1))}>
+            <Reactions law={card} onChange={(to) => change(card.id, to)} />
+            <QuickReply law={card} onChange={(to) => change(card.id, to)} onAll={() => onOpen({ id: card.id, text: card.text, mine: false })} />
           </LawCard>
         ) : failed ? (
           <div className="card"><p role="alert">The next laws did not load. Trying again…</p></div>
         ) : end ? (
-          <div className="card"><p role="status"><strong>You have judged every law.</strong> Come back later for new ones.</p></div>
+          <End state={state} />
         ) : (
           <div className="card"><p role="status">Fetching laws…</p></div>
         )}
         {note && <p className="note" role="status">{note}</p>}
       </section>
-      {replying && card && (
-        <Sheet title="Replies" onClose={() => setReplying(false)}>
-          <p><strong>{card.text}</strong></p>
-          <Replies lawId={card.id} onCount={(replies) => setCards(([first, ...rest]) => [{ ...first, replies }, ...rest])} />
-        </Sheet>
-      )}
-      {state.myLaw && <YourLaw law={state.myLaw} face={me.face} />}
-      {canWrite && !offered && (writing === "open" ? form : (
-        <button className="btn plain" onClick={() => setWriting("open")}>Want the throne? Write your law</button>
+      {canWrite && (writing ? <WriteLaw me={me} onState={posted} onSkip={() => setWriting(false)} /> : (
+        <button className="slim purple" onClick={() => setWriting(true)}><strong>Want the throne?</strong> Write your law</button>
       ))}
+      {state.myLaw && <YourLaw state={state} law={state.myLaw} onOpen={onOpen} />}
     </>
+  );
+}
+
+/** Nothing left to judge: what there is to do, or to come back for. */
+function End({ state: { me, myLaw, ruler, nextLawAt } }: { state: GameState }) {
+  const when = useLocalTime(nextLawAt);
+  return (
+    <div className="card">
+      <p role="status"><strong>You have judged every law.</strong> New ones appear here as people write them.</p>
+      <p>
+        {me!.isRuler
+          ? `Come back after ${when} to see if you still rule.`
+          : !myLaw
+            ? "Think you can do better? Write a law that beats them."
+            : `Come back after ${when} to see ${ruler ? `if ${ruler.name} fell, and who rules` : "who takes the throne"}.`}
+      </p>
+    </div>
   );
 }

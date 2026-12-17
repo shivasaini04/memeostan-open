@@ -1,16 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { GameState } from "@/lib/game/types";
+import type { GameState, LawView, NewsItem } from "@/lib/game/types";
 import { api } from "./client";
 import CrownCard from "./CrownCard";
 import CitizenSheet from "./CitizenSheet";
 import Face from "./Face";
+import Notices, { type Notice } from "./Notices";
+import Replies from "./Replies";
 import RulerCard from "./RulerCard";
+import Sheet from "./Sheet";
 import Stack from "./Stack";
+import { LawStatus } from "./YourLaw";
+import { useNews } from "./useNews";
 import VoteCard from "./VoteCard";
 
-const POLL_MS = 10_000;
+const POLL_MS = 30_000; // the votes and the ranking; what concerns the viewer comes through useNews
 
 export default function Game({ initial }: { initial: GameState | null }) {
   const [state, setState] = useState(initial);
@@ -49,6 +54,16 @@ export default function Game({ initial }: { initial: GameState | null }) {
       setLoadError((e as Error).message);
     }
   }, [apply]);
+
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const [fresh, setFresh] = useState<LawView[]>([]);
+  const [open, setOpen] = useState<NewsItem["law"] | null>(null);
+  useNews(!!state?.me, initial?.now ?? 0, (news) => {
+    if (news.fresh.length) setFresh(news.fresh);
+    if (!news.items.length) return;
+    setNotices((all) => [...all, ...news.items]);
+    if (news.items.some((item) => item.law.mine)) void refresh();
+  });
 
   useEffect(() => {
     const poll = () => {
@@ -114,11 +129,19 @@ export default function Game({ initial }: { initial: GameState | null }) {
               )
             )}
             <VoteCard state={state} now={now} onState={voted} />
-            {state.split && <Stack key={`stack ${state.law.day}`} state={state} justVoted={justVoted} onState={commit} />}
+            {state.split && <Stack key={`stack ${state.law.day}`} state={state} justVoted={justVoted} fresh={fresh} onState={commit} onOpen={setOpen} onPosted={() => setNotices((all) => [{ id: "posted", kind: "note", text: "Your law is out there. It goes to the front of everyone’s stack." }, ...all])} />}
             <RulerCard {...state} />
           </>
         )}
       </main>
+      <Notices waiting={notices} onTake={(taken) => setNotices((all) => all.filter((n) => !taken.includes(n)))} onOpen={setOpen} />
+      {open && (
+        <Sheet title={open.mine ? "Your law" : "Replies"} onClose={() => setOpen(null)}>
+          <p><strong>{open.text}</strong></p>
+          {open.id === state?.myLaw?.id && <LawStatus law={state.myLaw} />}
+          <Replies key={open.id} lawId={open.id} />
+        </Sheet>
+      )}
       {showMe && me && <CitizenSheet me={me} onState={commit} onClose={() => setShowMe(false)} />}
     </>
   );

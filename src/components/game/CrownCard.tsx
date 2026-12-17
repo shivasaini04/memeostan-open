@@ -34,7 +34,7 @@ export default function CrownCard({ state, onState }: { state: GameState; onStat
   }
 
   return (
-    <section className={`card purple crown ${day === 1 && !nextLaw ? "new" : ""}`} aria-labelledby="crown-title">
+    <section className={`card purple crown ${nextLaw ? "done" : day === 1 ? "new" : ""}`} aria-labelledby="crown-title">
       <Crown />
       <h2 id="crown-title">You are the ruler</h2>
       <p className="crown-sub">

@@ -1,9 +1,7 @@
 // What happened on the throne, in words. All of it comes from the g_throne documents.
 
 import { gameDb, type RivalDoc, type ThroneDoc } from "./db";
-import { liked, percent } from "./score";
-
-export const strangers = (n: number) => `${n} ${n === 1 ? "stranger" : "strangers"}`;
+import { percent, strangers, tally } from "./score";
 
 /** How yesterday ended, and what people made of the viewer's own law, or null. */
 export function yesterday(d: ThroneDoc, uid: string | null, own: RivalDoc | null): string | null {
@@ -29,7 +27,7 @@ export function yesterday(d: ThroneDoc, uid: string | null, own: RivalDoc | null
   }
   let mine = "";
   if (own && !own.hidden && own.judged) {
-    mine = `${strangers(own.judged)} judged your law: ${liked(own)}% would obey.`;
+    mine = `${strangers(own.judged)} judged your law: ${tally(own)}.`;
   }
   return [votes ? `${percent(last).rebel}% rebelled.` : "Nobody voted.", what, next, mine].filter(Boolean).join(" ");
 }

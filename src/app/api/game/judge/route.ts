@@ -4,6 +4,5 @@ import { judge } from "@/lib/game/rivals";
 export const POST = (req: Request) =>
   write(req, async (uid, ip) => {
     const { lawId, side } = await readJson(req);
-    await judge(uid, ip, lawId, side);
-    return { ok: true };
+    return { law: await judge(uid, ip, lawId, side) };
   });
