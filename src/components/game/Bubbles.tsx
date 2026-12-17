@@ -8,7 +8,7 @@ export default function Bubbles({ fight, right }: { fight: FightView; right: Sea
     <ol className="bubbles">
       {fight.lines.map((line, i) => (
         <li key={i} className={`bubble ${sideOf(fight, line.by)} ${line.by === right ? "right" : ""}`}>
-          <span className="sr">{(line.by === "a" ? fight.a : fight.b)?.name}: </span>
+          <span className="sr">{(line.by === "a" ? fight.a : fight.b).name}: </span>
           {line.text}
         </li>
       ))}

@@ -1,12 +1,11 @@
 // What happened on the throne, in words. All of it comes from the g_throne documents.
 
 import { gameDb, type ThroneDoc } from "./db";
-import { percent } from "./score";
+import { funniest, percent } from "./score";
+import type { Rank } from "./types";
 
-const wonSome = (n: number) => `won ${n} ${n === 1 ? "argument" : "arguments"}`;
-
-/** How yesterday ended, for someone who won so many arguments then; or null. */
-export function yesterday(d: ThroneDoc, uid: string | null, wins: number): string | null {
+/** How yesterday ended, for someone with this rank then; or null. */
+export function yesterday(d: ThroneDoc, uid: string | null, rank: Rank | null): string | null {
   const { last } = d;
   if (!last) return null;
   const votes = last.obey + last.rebel;
@@ -24,10 +23,10 @@ export function yesterday(d: ThroneDoc, uid: string | null, wins: number): strin
   if (last.end === "revolt" || last.end === "asleep" || last.end === "drawn") {
     if (!last.nextUid) next = "The throne is empty.";
     else if (last.nextUid !== d.rulerUid) next = `${last.next} took the throne.`; // an admin crowned someone since
-    else if (last.nextUid === uid) next = last.wins ? `You ${wonSome(last.wins)}, so you rule now.` : "You were drawn from the voters, so you rule now.";
-    else next = last.wins ? `${last.next} ${wonSome(last.wins)} and rules now.` : `${last.next} rules now.`;
+    else if (last.nextUid === uid) next = last.funniest ? "You wrote the funniest comeback, so you rule now." : "You were drawn from the voters, so you rule now.";
+    else next = last.funniest ? `${last.next} wrote the funniest comeback and rules now.` : `${last.next} rules now.`;
   }
-  const mine = wins && last.nextUid !== uid ? `You ${wonSome(wins)}.` : "";
+  const mine = rank && last.nextUid !== uid ? `You were the ${funniest(rank)}.` : "";
   return [votes ? `${percent(last).rebel}% rebelled.` : "Nobody voted.", what, next, mine].filter(Boolean).join(" ");
 }
 
@@ -45,8 +44,8 @@ export async function history(): Promise<string[]> {
       const { last } = d;
       if (d.crowned) lines.push(`${d.rulerName} was crowned by the palace.`);
       const heir = last?.nextUid
-        ? last.wins
-          ? `${last.next} ${wonSome(last.wins)} and took over.`
+        ? last.funniest
+          ? `${last.next} wrote the funniest comeback and took over.`
           : `${last.next} was drawn from the voters.` : "Nobody had voted, so the throne was empty.";
       if (last?.end === "revolt") lines.push(`Rebels threw out ${last.ruler} with ${percent(last).rebel}%. ${heir}`);
       if (last?.end === "asleep") lines.push(`${last.ruler} fell asleep and wrote no law. ${heir}`);

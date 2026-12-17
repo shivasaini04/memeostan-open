@@ -1,4 +1,4 @@
-import type { FightView, GameState } from "@/lib/game/types";
+import type { GameState } from "@/lib/game/types";
 
 export class ApiError extends Error {
   /** status 0: the request never got through, so trying again may help. */
@@ -31,9 +31,9 @@ export const post = <T = { state: GameState }>(url: string, data: unknown) =>
   });
 
 /** What a share says and opens. Never who is ahead: that is for people who voted or judged. */
-export const shareFight = ({ id, law, a, b }: FightView) => ({
-  text: `${a.name} and ${b?.name} argue in Memeostan: “${law}” Who won?`,
-  path: `/a/${id}`,
+export const shareDuel = (id: string, line: string) => ({
+  text: `“${line}” Which comeback is funnier?`,
+  path: `/c/${id}`,
   id,
 });
 export const shareToday = ({ law, me }: GameState) => ({
@@ -44,7 +44,7 @@ export const shareToday = ({ law, me }: GameState) => ({
 });
 
 /** The phone's share sheet if there is one, else the link goes to the clipboard. */
-export async function share({ text, path, id }: ReturnType<typeof shareToday>): Promise<{ copied: boolean; url: string } | null> {
+export async function share({ text, path, id }: { text: string; path: string; id?: string }): Promise<{ copied: boolean; url: string } | null> {
   // Not awaited: the share sheet must open straight from the tap.
   void post("/api/game/share", { id }).catch(() => {});
   const url = window.location.origin + path;

@@ -1,7 +1,7 @@
 # Memeostan
 
-**Pick a side on today's silly law. Argue with someone who picked the other side, three lines each.
-The country decides who won. Win, and you rise to the throne.**
+**Pick a side on today's silly law. Beat the other side's line with one comeback.
+Strangers judge whose is funnier, and the funniest rebel can take the throne.**
 
 **[Play at memeostan.xyz](https://memeostan.xyz)** · no sign-up
 
@@ -10,14 +10,16 @@ The country decides who won. Win, and you rise to the throne.**
 ## How it works
 
 - **One law a day, one tap.** Obey or rebel. The split is shown after you vote.
-- **Argue with a stranger** from the other side, three lines each, live or later the same day.
-- **The country judges.** Read an argument, tap the winner, see what the others think. 3 judges and a majority decide.
-- **Pick another fight:** five side topics a day besides the law.
-- **Wins bring titles** for the day: Troublemaker, Orator, Minister, Heir to the throne.
-- **The ruler falls** when more people rebel than obey (3 votes or more). The rebel with the most wins takes the throne and writes the next law.
+- **One line to beat.** The other side says something, the same to everybody. Your comeback: 100 characters.
+- **Which is funnier?** Two comebacks to one line, no names. Tap one, then see who wrote them and what the others think.
+- **Judging helps you:** judge 3 and yours goes to the front of the queue.
+- **Five side laws a day**, with a line for each side.
+- **Every duel won is a point** for the day's titles: Troublemaker, Orator, Minister, Heir to the throne.
+- **Argue live** for three lines each, if someone from the other side is there at that moment and says yes.
+- **The ruler falls** when more people rebel than obey (3 votes or more). The funniest rebel takes the throne and writes the next law.
 - **No law, no throne:** a ruler who writes nothing falls asleep.
 
-Everyone you meet is a real visitor: no bots, no invented numbers. Everything is public, there are no private messages.
+In a small country the palace jester fills up the duels with jokes by the makers, always labelled, never ranked. Everyone else is a real visitor: no bots, no invented numbers. Everything is public, there are no private messages.
 No passwords, emails or coins. A random cookie remembers your browser.
 No AI model is called at runtime.
 
@@ -42,9 +44,9 @@ For a demo day in full swing, set `MONGODB_URI=mongodb://127.0.0.1:27017/memeost
 | `ADMIN_KEY` | Enables the admin API; leave empty to disable it |
 | `MEMEOSTAN_IP_SALT` | Random secret for hashing visitor IPs |
 | `MEMEOSTAN_MIN_VOTES` | Votes needed in a day before a ruler can be voted out (default 3) |
-| `MEMEOSTAN_SILENCE_MINUTES` | An argument with no new line for this long is over (default 30) |
-| `MEMEOSTAN_HOLD_SECONDS` | How long a waiting line is kept for the person who was shown it (default 120) |
-| `MEMEOSTAN_LIVE_SECONDS` | How long after their last sign of life someone counts as "here now" (default 12) |
+| `MEMEOSTAN_SILENCE_SECONDS` | A live argument without a new line for this long is over (default 60) |
+| `MEMEOSTAN_ASK_SECONDS` | How long someone can say yes to a live argument (default 25) |
+| `MEMEOSTAN_LIVE_SECONDS` | How long after their last sign of life someone counts as here (default 10) |
 
 ## Admin
 
@@ -53,25 +55,26 @@ For a demo day in full swing, set `MONGODB_URI=mongodb://127.0.0.1:27017/memeost
 | Body | Effect |
 | --- | --- |
 | `{"op":"crown"}` | Makes the calling browser the ruler. Vote first, then run it from that browser. |
-| `{"op":"stats"}` | Visitors, voters, returning voters, arguers, judges and shares per day |
-| `{"op":"reported"}` | Reported arguments and laws, with their `kind` and `id` |
-| `{"op":"delete","kind":"fight","id":"…"}` | Deletes it for good. `kind` is `fight` (an argument or a waiting line) or `today` (the law in force, which becomes a palace law) |
-| `{"op":"restore","kind":"fight","id":"…"}` | Shows it again. Reports can no longer hide it |
+| `{"op":"stats"}` | Visitors, voters, returning voters, writers, judges, arguers and shares per day |
+| `{"op":"reported"}` | Reported comebacks, arguments and laws, with their `kind` and `id` |
+| `{"op":"delete","kind":"comeback","id":"…"}` | Deletes it for good. `kind` is `comeback`, `fight` (a live argument) or `today` (the law in force, which becomes a palace law; the comebacks to it go too) |
+| `{"op":"restore","kind":"comeback","id":"…"}` | Shows it again. Reports can no longer hide it |
 | `{"op":"delete","memeId":"…"}` | Removes a meme from the first version of the game |
 
-Reports from 3 citizens on 3 networks hide an argument or a waiting line. The law in force is only flagged, so check `reported` daily.
+Reports from 3 citizens on 3 networks hide a comeback or an argument. The law in force is only flagged, so check `reported` daily.
 
 ## Code
 
 | Path | What is there |
 | --- | --- |
 | `src/app/page.tsx`, `src/components/game/` | The one screen |
-| `src/app/a/[id]/` | Share page and preview image of each finished argument |
+| `src/app/c/[id]/` | Share page and preview image of two comebacks |
 | `src/app/m/[id]/` | Memes from the first version, so that old links still open |
 | `src/lib/game/` | Laws, votes, the throne, reports, limits and storage |
-| `src/lib/game/fights.ts`, `judging.ts`, `standings.ts` | Arguments: matching and lines, judges, wins and titles |
+| `src/lib/game/comebacks.ts`, `judging.ts`, `standings.ts` | Comebacks, which two meet next, verdicts, points and ranks |
+| `src/lib/game/fights.ts` | Live arguments |
 | `src/lib/game/timing.ts` | Every waiting time, in one place |
-| `src/lib/game/topics.ts`, `laws.ts` | The palace's texts: side topics, and laws for a day without a ruler's |
+| `src/lib/game/palace.ts` | The palace's texts: laws, both lines for each, and the jester's comebacks |
 | `src/app/api/` | JSON API |
 
 Days are UTC. The full rules are in [docs/ONE_SCREEN_SPEC.md](docs/ONE_SCREEN_SPEC.md).

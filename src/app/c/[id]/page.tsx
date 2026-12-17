@@ -1,33 +1,32 @@
-// /a/[id]: one finished argument, to judge and share.
+// /c/[x-y]: two comebacks to one line, to judge and share.
 
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { getFight } from "@/lib/game/judging";
+import { getDuel } from "@/lib/game/comebacks";
 import { getState } from "@/lib/game/store";
 import Invite from "../../Invite";
 import { SITE_URL } from "../../share";
 import styles from "../../share.module.css";
-import FightPage from "./FightPage";
+import DuelPage from "./DuelPage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ id: string }> };
 
-const loadFight = cache(async (id: string) => {
+const loadDuel = cache(async (id: string) => {
   const uid = (await cookies()).get("mm_uid")?.value;
-  return getFight(id, uid && /^[a-f0-9]{32}$/.test(uid) ? uid : null);
+  return getDuel(id, uid && /^[a-f0-9]{32}$/.test(uid) ? uid : null);
 });
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { id } = await params;
-  const fight = await loadFight(id);
-  if (!fight) return { title: "No such argument · Memeostan", robots: { index: false } };
-  const title = `“${fight.law}” Who won?`;
-  const description = `${fight.a.name}: “${fight.lines[0].text}” ${fight.b!.name}: “${fight.lines[1].text}” One tap to judge, no sign-up.`;
-  const url = `/a/${fight.id}`;
+  const duel = await loadDuel((await params).id);
+  if (!duel) return { title: "No such comeback · Memeostan", robots: { index: false } };
+  const title = `“${duel.line.text}” Which comeback is funnier?`;
+  const description = `“${duel.a.text}” or “${duel.b.text}”? One tap, no sign-up.`;
+  const url = `/c/${duel.id}`;
   return {
     metadataBase: new URL(SITE_URL),
     title,
@@ -39,18 +38,18 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function Page({ params }: Props) {
-  const fight = await loadFight((await params).id);
-  if (!fight) notFound();
+  const duel = await loadDuel((await params).id);
+  if (!duel) notFound();
   const { law } = await getState(null);
 
   return (
     <>
       <header className="top">
         <a className={`brand ${styles.home}`} href="/">Memeostan</a>
-        <p className="tagline">Who won? You decide.</p>
+        <p className="tagline">Tap the funnier one.</p>
       </header>
       <main className="page column">
-        <FightPage fight={fight} />
+        <DuelPage duel={duel} />
         <Invite law={law.text} />
       </main>
     </>

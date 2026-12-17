@@ -11,6 +11,7 @@ export default function CrownCard({ state, onState }: { state: GameState; onStat
   const { nextLaw, yesterday } = state;
   const { day, mustWrite } = state.ruler!;
   const [text, setText] = useState("");
+  const [defence, setDefence] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const deadline = useLocalTime(state.nextLawAt);
@@ -25,7 +26,7 @@ export default function CrownCard({ state, onState }: { state: GameState; onStat
     setBusy(true);
     setError("");
     try {
-      onState((await post("/api/game/law", { text })).state);
+      onState((await post("/api/game/law", { text, defence: defence.trim() })).state);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -58,6 +59,11 @@ export default function CrownCard({ state, onState }: { state: GameState; onStat
               placeholder="You must show your partner your phone."
             />
           </label>
+          <label>
+            Defend it in one line, if you like
+            <input maxLength={100} value={defence} onChange={(e) => setDefence(e.target.value)} placeholder="If you have nothing to hide, why not?" />
+          </label>
+          <p className="small">All rebels will try to beat that line.</p>
           {error && <p className="error" role="alert">{error}</p>}
           <button className="btn yellow" disabled={busy}>{busy ? "Making it law…" : "Make it law"}</button>
           <p className="small">

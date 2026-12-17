@@ -8,7 +8,7 @@ const body = Nunito_Sans({ subsets: ["latin"], variable: "--body" });
 
 const title = "Memeostan: obey or rebel?";
 const description =
-  "Pick a side on today’s silly law. Argue with someone who picked the other side, three lines each. The country decides who won. Win, and you rise to the throne.";
+  "Pick a side on today’s silly law. Beat the other side’s line with one comeback. Strangers judge whose is funnier, and the funniest rebel can take the throne.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

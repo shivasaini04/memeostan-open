@@ -1,83 +1,52 @@
-// The country decides who won an argument.
+// What a citizen judges: duels of comebacks, and now and then a finished argument.
 
 import { cast, limit } from "./cast";
+import { isDuel, judgeDuel, nextDuels } from "./comebacks";
 import { gameDb, isDuplicate, type FightDoc } from "./db";
 import { GameError } from "./errors";
 import { endSilent, isId, seatOf, view, views } from "./fights";
 import { ensurePlayer } from "./players";
-import { forgetRace } from "./standings";
 import { record } from "./stats";
 import { today } from "./throne";
-import { DAY_MS, dayOf, now, startOf } from "./time";
-import { REACTIONS, type FightView, type Seat } from "./types";
+import { now, startOf } from "./time";
+import { REACTIONS, type Card, type Seat } from "./types";
 
-export const MIN_JUDGES = 3;
+export const MIN_JUDGES = 3; // to decide an argument
 const BATCH = 6;
-const ENOUGH = 5; // judges, after which others need them more
+const FIGHT_AT = 2; // where an argument comes in a batch
 
-const judgeable = { status: "over" as const, end: { $in: ["full" as const, "silence" as const] }, hidden: { $ne: true } };
+// Both have spoken, and nobody gave up or left.
+export const judgeable = { status: "over" as const, end: { $in: ["full" as const, "silence" as const] }, "lines.1": { $exists: true }, hidden: { $ne: true } };
 
-/**
- * The next few arguments to judge: today's that need judges, the latest first, then
- * the rest of today's, then those of the two days before. Never their own, nor one
- * they judged or reported. `skip` is what their screen already holds.
- */
-export async function nextFights(uid: string | null, skip: string[]): Promise<FightView[]> {
+/** The next few cards. Never their own, nor what they judged or reported. `skip` is what their screen already holds. */
+export async function nextCards(uid: string | null, skip: string[]): Promise<Card[]> {
   if (!uid) return [];
   await endSilent();
   const { fights, verdicts, reports } = await gameDb();
   const { _id: day } = await today();
-  const from = startOf(day) - 2 * DAY_MS;
-  const since = { uid, at: { $gte: from } };
-  const [judged, reported] = await Promise.all([
-    verdicts.find(since).project<{ fightId: string }>({ fightId: 1 }).toArray(),
-    reports.find(since).project<{ item: string }>({ item: 1 }).toArray(),
+  const since = { uid, at: { $gte: startOf(day) } };
+  const [duels, judged, reported] = await Promise.all([
+    nextDuels(uid, skip, BATCH),
+    verdicts.distinct("fightId", since),
+    reports.distinct("item", { ...since, kind: "fight" }),
   ]);
-  const done = [...skip.filter(isId), ...judged.map((j) => j.fightId), ...reported.map((r) => r.item)];
-  const open = { ...judgeable, a: { $ne: uid }, b: { $ne: uid }, _id: { $nin: done } };
-  const find = (more: object, n: number) => fights.find({ ...open, ...more }).sort({ endedAt: -1 }).limit(n).toArray();
-  const found = await find({ day, judged: { $lt: ENOUGH } }, 2 * BATCH);
-  if (found.length < BATCH) found.push(...(await find({ day, judged: { $gte: ENOUGH } }, 2 * BATCH)));
-  if (found.length < BATCH) found.push(...(await find({ day: { $gte: dayOf(from), $lt: day } }, 2 * BATCH)));
-
-  // Not the same topic twice in a row, if there is another.
-  const next: FightDoc[] = [];
-  while (next.length < BATCH && found.length) {
-    const i = found.findIndex((f) => f.law !== next[next.length - 1]?.law);
-    next.push(...found.splice(Math.max(i, 0), 1));
-  }
-  return views(next, uid);
-}
-
-/** Arguments that ended since then: they go to every open screen, where they find their judges. */
-export async function freshFights(uid: string, since: number): Promise<FightView[]> {
-  const { fights, verdicts, reports } = await gameDb();
-  const { _id: day } = await today();
   const docs = await fights
-    .find({ ...judgeable, day, endedAt: { $gt: since }, judged: { $lt: ENOUGH }, a: { $ne: uid }, b: { $ne: uid } })
-    .sort({ endedAt: -1 })
-    .limit(5)
+    .find({ ...judgeable, day, a: { $ne: uid }, b: { $ne: uid }, _id: { $nin: [...judged, ...reported, ...skip.filter(isId)] } })
+    .sort({ judged: 1, endedAt: -1 })
+    .limit(1)
     .toArray();
-  if (!docs.length) return [];
-  const [done, reported] = await Promise.all([
-    verdicts.distinct("fightId", { _id: { $in: docs.map((f) => `${f._id}:${uid}`) } }),
-    reports.distinct("item", { uid, item: { $in: docs.map((f) => f._id) } }),
-  ]);
-  return views(docs.filter((f) => !done.includes(f._id) && !reported.includes(f._id)), uid);
+  const cards: Card[] = [...duels];
+  cards.splice(FIGHT_AT, 0, ...(await views(docs, uid)));
+  return cards;
 }
 
-/** A finished argument for its own page, or null. */
-export async function getFight(id: unknown, uid: string | null): Promise<FightView | null> {
-  if (!isId(id)) return null;
-  await endSilent();
-  const f = await (await gameDb()).fights.findOne({ _id: id, status: "over", end: { $ne: "left" }, hidden: { $ne: true } });
-  return f && view(f, uid);
+/** One tap, once per citizen, final, never on something of their own. */
+export async function judge(uid: string, ip: string, id: unknown, pick: unknown): Promise<Card> {
+  if (pick !== "a" && pick !== "b") throw new GameError(400, "Which one?");
+  return isDuel(id) ? judgeDuel(uid, ip, id, pick) : judgeFight(uid, ip, id, pick);
 }
 
-/** Who won: one tap, once per citizen, final, never in their own argument. */
-export async function judge(uid: string, ip: string, id: unknown, pick: unknown): Promise<FightView> {
-  if (pick !== "a" && pick !== "b") throw new GameError(400, "Who won?");
-  await today(); // a day that is over is settled before anything more is counted
+async function judgeFight(uid: string, ip: string, id: unknown, pick: Seat): Promise<Card> {
   const { fights, verdicts } = await gameDb();
   const f = isId(id) ? await fights.findOne({ _id: id, ...judgeable }) : null;
   if (!f) throw new GameError(404, "That argument is gone.");
@@ -97,11 +66,7 @@ export async function judge(uid: string, ip: string, id: unknown, pick: unknown)
   if (winner && winner !== after.winner) {
     const t = now();
     // Only if nobody judged in the meantime; whoever did settles it with the newer count.
-    await fights.updateOne(
-      { _id: f._id, judged: after.judged },
-      { $set: { winner, winnerUid: after[winner], loserUid: after[winner === "a" ? "b" : "a"], wonAt: t, touched: t } },
-    );
-    forgetRace();
+    await fights.updateOne({ _id: f._id, judged: after.judged }, { $set: { winner, wonAt: t, touched: t } });
   }
   await ensurePlayer(uid);
   await record("judge", uid);
@@ -114,20 +79,29 @@ function winnerOf({ judged, forA, winner }: FightDoc): Seat | undefined {
   return forA * 2 > judged ? "a" : "b";
 }
 
-/** A reaction to an argument, which both of them see with the sender's name. */
+/** A reaction, seen with the sender's name: to the comeback they picked, or to both who argued. */
 export async function react(uid: string, ip: string, id: unknown, emoji: unknown): Promise<void> {
   const known = REACTIONS.find((r) => r === emoji);
   if (!known) throw new GameError(400, "No such reaction.");
-  const { fights, reactions } = await gameDb();
-  const f = isId(id) ? await fights.findOne({ _id: id, ...judgeable }) : null;
-  if (!f) throw new GameError(404, "That argument is gone.");
-  if (seatOf(f, uid)) throw new GameError(403, "That is your own argument.");
+  const { comebacks, fights, picks, reactions } = await gameDb();
+  let item: string;
+  if (isDuel(id)) {
+    const picked = await picks.findOne({ _id: `${id}:${uid}` });
+    const c = picked && (await comebacks.findOne({ _id: picked.winner, uid: { $type: "string" }, hidden: { $ne: true } }));
+    if (!c) throw new GameError(404, "Pick one first.");
+    item = c._id;
+  } else {
+    const f = isId(id) ? await fights.findOne({ _id: id, ...judgeable }) : null;
+    if (!f) throw new GameError(404, "That argument is gone.");
+    if (seatOf(f, uid)) throw new GameError(403, "That is your own argument.");
+    item = f._id;
+  }
   await limit(`react:${uid}`, 60);
   await limit(`reacts:${ip}`, 300);
   await ensurePlayer(uid);
-  const _id = `${f._id}:${uid}`;
+  const _id = `${item}:${uid}`;
   await reactions
-    .updateOne({ _id, emoji: { $ne: known } }, { $set: { fightId: f._id, uid, emoji: known, at: now() } }, { upsert: true })
+    .updateOne({ _id, emoji: { $ne: known } }, { $set: { item, uid, emoji: known, at: now() } }, { upsert: true })
     .catch((err) => {
       if (!isDuplicate(err)) throw err; // they sent this one already
     });

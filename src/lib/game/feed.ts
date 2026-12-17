@@ -1,13 +1,14 @@
-// What just happened in a citizen's arguments. Nothing is stored for this: it is read
-// from the arguments themselves, by index, so it is cheap to ask every few seconds.
+// What just happened to a citizen's comebacks and arguments. Nothing is stored for this:
+// it is read by index from what is there, so it is cheap to ask every few seconds.
 
+import { isFresh } from "./comebacks";
 import { gameDb } from "./db";
-import { endSilent, seatOf } from "./fights";
-import { freshFights } from "./judging";
+import { liveFor, seatOf } from "./fights";
+import { judgeable } from "./judging";
 import { here } from "./players";
 import { persons } from "./standings";
 import { DAY_MS, now } from "./time";
-import type { News, NewsItem, Person } from "./types";
+import type { News, NewsItem } from "./types";
 
 // Two requests can store things out of order, so each call looks back a little
 // further than asked. The screen drops what it has already shown.
@@ -17,48 +18,48 @@ export async function news(uid: string | null, sinceInput: unknown): Promise<New
   const t = now();
   const asked = Number(sinceInput) || t;
   const since = Math.max(Math.min(asked, t) - OVERLAP_MS, t - 2 * DAY_MS);
-  if (!uid) return { now: t, items: [], fresh: [] };
+  if (!uid) return { now: t, items: [], fresh: false, live: null };
 
-  await Promise.all([endSilent(), here(uid)]);
-  const { fights, reactions } = await gameDb();
-  const [own, fresh, recent] = await Promise.all([
-    fights.find({ $or: [{ a: uid }, { b: uid }], touched: { $gt: since }, hidden: { $ne: true } }).limit(50).toArray(),
-    freshFights(uid, since),
-    fights.find({ $or: [{ a: uid }, { b: uid }], touched: { $gt: t - 2 * DAY_MS }, status: "over", hidden: { $ne: true } }).sort({ touched: -1 }).limit(30).project<{ _id: string }>({ _id: 1 }).toArray(),
+  await here(uid);
+  const live = await liveFor(uid); // also ends what went quiet
+  const { comebacks, fights, picks, reactions } = await gameDb();
+  const after = { $gt: since };
+  const [own, argued, comeback, argument] = await Promise.all([
+    comebacks.find({ uid, at: { $gt: t - 2 * DAY_MS }, hidden: { $ne: true } }).toArray(),
+    fights.find({ $or: [{ a: uid }, { b: uid }], touched: { $gt: t - 2 * DAY_MS }, status: "over", hidden: { $ne: true } }).sort({ touched: -1 }).limit(20).toArray(),
+    isFresh(uid, since),
+    fights.findOne({ ...judgeable, endedAt: { $gt: since }, a: { $ne: uid }, b: { $ne: uid } }),
   ]);
-  const reacted = recent.length
-    ? await reactions.find({ fightId: { $in: recent.map((f) => f._id) }, at: { $gt: since } }).sort({ at: 1 }).limit(200).toArray()
-    : [];
-  if (!own.length && !reacted.length) return { now: t, items: [], fresh };
+  const ids = own.map((c) => c._id);
+  const [won, lost, reacted] = await Promise.all([
+    ids.length ? picks.find({ winner: { $in: ids }, at: after }).sort({ at: 1 }).limit(100).toArray() : [],
+    ids.length ? picks.find({ loser: { $in: ids }, at: after }).sort({ at: 1 }).limit(100).toArray() : [],
+    ids.length + argued.length
+      ? reactions.find({ item: { $in: [...ids, ...argued.map((f) => f._id)] }, at: after }).sort({ at: 1 }).limit(100).toArray()
+      : [],
+  ]);
+  const rivals = await comebacks.find({ _id: { $in: [...won.map((p) => p.loser), ...lost.map((p) => p.winner)] } }).toArray();
+  const writer = new Map(rivals.map((c) => [c._id, c.uid]));
+  const who = await persons([...writer.values(), ...argued.flatMap((f) => [f.a, f.b]), ...reacted.map((r) => r.uid)]);
 
-  const who = await persons([uid, ...own.flatMap((f) => [f.a, f.b]), ...reacted.map((r) => r.uid)]);
-  const person = (id: string): Person => {
-    const { seen: _, ...shown } = who(id);
-    return shown;
+  const items: (NewsItem & { at: number })[] = [];
+  const duel = (kind: "win" | "loss", about: string, rival: string, at: number, n: number) => {
+    const by = writer.get(rival);
+    items.push({ at, id: `${kind}:${about}:${rival}:${at}:${n}`, kind, about, who: by ? who(by) : null });
   };
-  const items: (NewsItem & { at: number })[] = reacted.map((r) => ({
-    at: r.at, id: `${r.fightId}:${r.at}:${r.emoji}:${person(r.uid).name}`, kind: "reaction", fight: r.fightId, who: person(r.uid), emoji: r.emoji,
-  }));
-  for (const f of own) {
-    const me = seatOf(f, uid)!;
-    const them = me === "a" ? f.b : f.a;
-    if (!them) continue;
-    const add = (kind: NewsItem["kind"], at: number, more: Partial<NewsItem> = {}) =>
-      items.push({ at, id: `${f._id}:${kind}:${at}`, kind, fight: f._id, who: person(them), ...more });
-    // Only their latest line, and not the opening one that the viewer answered.
-    const line = f.lines.findLast((l, i) => l.by !== me && i > 0);
-    if (line && line.at > since && f.status !== "waiting") add("answer", line.at, { text: line.text });
-    if (f.endedAt && f.endedAt > since) {
-      if (f.end === "full" || f.end === "silence") add("judging", f.endedAt);
-      else if (f.endedBy !== me) add(f.end === "conceded" ? "conceded" : "left", f.endedAt, f.end === "conceded" ? { title: who(uid).title } : {});
-    }
+  // The place among verdicts of the same millisecond keeps their ids apart.
+  const nth = (all: typeof won, i: number) => all.slice(0, i).filter((p) => p.at === all[i].at && p.duel === all[i].duel).length;
+  won.forEach((p, i) => duel("win", p.winner, p.loser, p.at, nth(won, i)));
+  lost.forEach((p, i) => duel("loss", p.loser, p.winner, p.at, nth(lost, i)));
+  for (const r of reacted) items.push({ at: r.at, id: `${r.item}:${r.at}:${r.emoji}:${who(r.uid).name}`, kind: "reaction", about: r.item, who: who(r.uid), emoji: r.emoji });
+  for (const f of argued) {
+    const mine = seatOf(f, uid)!;
+    const common = { about: f._id, who: who(mine === "a" ? f.b : f.a) };
+    if (f.endedAt! > since && f.lines.length > 1 && (f.end === "full" || f.end === "silence")) items.push({ at: f.endedAt!, id: `${f._id}:judging`, kind: "judging", ...common });
     if (f.winner && f.end !== "conceded" && f.wonAt! > since) {
-      const won = f.winner === me;
-      add("result", f.wonAt!, {
-        result: { won, judged: f.judged, votes: f.winner === "a" ? f.forA : f.judged - f.forA },
-        ...(won ? { title: who(uid).title } : {}),
-      });
+      const result = { won: f.winner === mine, judged: f.judged, votes: f.winner === "a" ? f.forA : f.judged - f.forA };
+      items.push({ at: f.wonAt!, id: `${f._id}:result:${f.wonAt}`, kind: "result", result, ...common });
     }
   }
-  return { now: t, items: items.sort((x, y) => x.at - y.at).map(({ at: _, ...item }) => item), fresh };
+  return { now: t, items: items.sort((x, y) => x.at - y.at).map(({ at: _, ...item }) => item), fresh: comeback || !!argument, live };
 }

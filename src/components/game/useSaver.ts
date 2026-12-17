@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { FightView, Seat } from "@/lib/game/types";
+import type { Card, Seat } from "@/lib/game/types";
 import { ApiError, post } from "./client";
 
 const RETRY_MS = 4000;
@@ -8,16 +8,16 @@ const RETRY_MS = 4000;
  * Saves verdicts behind the screen's back, so a tap never waits. What did not get
  * through is kept and sent again; what the server refuses is dropped with its reason.
  */
-export function useSaver(onSaved: (fight: FightView) => void) {
+export function useSaver(onSaved: (card: Card) => void) {
   const waiting = useRef(new Map<string, Seat>());
   const [unsaved, setUnsaved] = useState(0);
   const [refused, setRefused] = useState("");
 
   const send = useCallback(async (id: string, pick: Seat) => {
     try {
-      const { fight } = await post<{ fight: FightView }>("/api/game/judge", { id, pick });
+      const { card } = await post<{ card: Card }>("/api/game/judge", { id, pick });
       waiting.current.delete(id);
-      onSaved(fight);
+      onSaved(card);
     } catch (err) {
       const { status, message } = err as ApiError;
       if (status === 0 || status >= 500) waiting.current.set(id, pick);

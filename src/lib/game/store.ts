@@ -1,10 +1,11 @@
 // The state of the main screen.
 
+import { lawViews } from "./comebacks";
 import { gameDb } from "./db";
-import { endSilent, ownFights } from "./fights";
+import { endSilent, ownFight } from "./fights";
 import { history, yesterday } from "./news";
 import { percent } from "./score";
-import { currentRace, nextTitle, persons, ranking } from "./standings";
+import { currentRace, nextTitle, persons, standings } from "./standings";
 import { atStake, count, ruleDay, today } from "./throne";
 import { DAY_MS, dayAfter, dayOf, now, startOf } from "./time";
 import type { GameState } from "./types";
@@ -16,13 +17,14 @@ export async function getState(uid: string | null): Promise<GameState> {
   const d = await today();
   const midnight = startOf(d._id);
   if (uid) await endSilent();
-  const [player, ballot, written, past, race, fights] = await Promise.all([
+  const [player, ballot, written, past, race, fight, laws] = await Promise.all([
     uid ? db.players.findOne({ _id: uid }) : null,
     uid ? db.ballots.findOne({ _id: `${d._id}:${uid}` }) : null,
     d.rulerUid ? db.laws.findOne({ _id: dayAfter(d._id), uid: d.rulerUid }) : null,
     history(),
     currentRace(),
-    uid ? ownFights(uid, d._id) : [],
+    uid ? ownFight(uid) : null,
+    lawViews(d, uid),
   ]);
   const who = await persons([d.rulerUid, d.lawUid, uid, race.heir?.uid]);
   const shown = (id: string, stored?: string) => {
@@ -40,9 +42,11 @@ export async function getState(uid: string | null): Promise<GameState> {
   }
 
   const author = d.lawUid ? shown(d.lawUid, d.lawBy ?? undefined) : null;
-  const wins = race.wins.get(uid ?? "") ?? 0;
+  const points = race.points.get(uid ?? "") ?? 0;
+  const rank = race.ranks.get(uid ?? "");
   const back = !!player && player.createdAt < midnight;
-  const before = back && d.last ? (await ranking(dayOf(midnight - DAY_MS))).find((s) => s.uid === uid) : null;
+  const last = back && d.last ? await db.throne.findOne({ _id: dayOf(midnight - DAY_MS) }) : null;
+  const before = last && (await standings(last)).ranked.find((s) => s.uid === uid);
   return {
     now: now(),
     nextLawAt: midnight + DAY_MS,
@@ -51,13 +55,15 @@ export async function getState(uid: string | null): Promise<GameState> {
       ? { ...shown(d.rulerUid, d.rulerName), day: ruleDay(d), atStake: atStake(d), mustWrite: !written?.text && !d.partial }
       : null,
     me: player
-      ? { ...shown(player._id), title: who(player._id).title, isRuler, vote: ballot?.side ?? null, wins, up: nextTitle(wins) }
+      ? { ...shown(player._id), title: who(player._id).title, isRuler, vote: ballot?.side ?? null, points: Math.floor(points), up: nextTitle(points),
+          rank: rank ? { place: rank.place, side: rank.side, comeback: rank.comeback } : null }
       : null,
     split,
-    fights,
-    heir: race.heir && { name: shown(race.heir.uid).name, wins: race.heir.wins, mine: race.heir.uid === uid },
+    laws,
+    fight,
+    heir: race.heir && { name: shown(race.heir.uid).name, if: race.heir.if, mine: race.heir.uid === uid },
     nextLaw: isRuler ? (written?.text ?? null) : null,
-    yesterday: back ? yesterday(d, uid, before?.wins ?? 0) : null,
+    yesterday: back ? yesterday(d, uid, before ?? null) : null,
     history: past,
   };
 }

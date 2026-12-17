@@ -36,37 +36,73 @@ export interface BallotDoc {
   side: Side;
   at: number;
 }
-/** An argument. `a` opened it, and `b` answered from the other side. */
-export interface FightDoc {
+/** One answer to the line of the other side: from a citizen, or from the palace jester. */
+export interface ComebackDoc {
   _id: string;
   day: string;
-  topic: string;
-  law: string; // the topic's text
+  law: string; // the text
+  side: Side; // of the writer
+  line: string; // what it answers
+  lineUid: string | null; // the ruler who wrote that; null = the palace
+  uid: string | null; // null = the palace jester
+  text: string;
+  at: number;
+  // Verdicts. Those against the jester are apart, because they count half.
+  won: number;
+  lost: number;
+  jesterWon: number;
+  jesterLost: number;
+  n: number; // all of them
+  helped: number; // duels its writer judged since
+  frontAt?: number; // when that brought it to the front
+  hidden?: boolean; // by reports or an admin: shown nowhere, counts for nothing
+  deleted?: boolean; // by an admin, for good; the text is gone
+  cleared?: boolean; // restored by an admin: reports no longer hide it
+}
+/** Two comebacks to the same line, once somebody has judged them. */
+export interface DuelDoc {
+  _id: string; // both comeback ids, sorted, with a dash
+  day: string;
+  judged: number;
+  forA: number;
+}
+/** Which of the two is funnier, says one citizen. */
+export interface PickDoc {
+  _id: string; // `${duel}:${uid}`
+  duel: string;
+  uid: string;
+  ip: string;
+  slot: number; // unique per duel and IP
+  pick: Seat;
+  winner: string; // comeback ids
+  loser: string;
+  at: number;
+}
+/** A live argument. `a` asked for it. */
+export interface FightDoc {
+  _id: string; // made of the day and both citizens, so two meet at most once a day
+  day: string;
+  law: string;
   a: string; // uids
-  b?: string;
+  b: string;
   aSide: Side;
   lines: { by: Seat; text: string; at: number }[];
   turn: Seat;
-  status: "waiting" | "open" | "over";
-  last: number; // when the last line was written
+  status: "asked" | "open" | "over";
+  last: number; // when somebody last wrote or typed
   touched: number; // when anything changed
-  heldBy?: string; // shown to this citizen, who may answer first
-  heldUntil?: number;
   typing?: Partial<Record<Seat, number>>;
-  end?: "full" | "silence" | "conceded" | "left";
-  endedBy?: Seat; // who conceded or left
+  end?: "full" | "silence" | "conceded" | "left" | "declined";
   endedAt?: number;
   judged: number;
   forA: number;
   winner?: Seat;
-  winnerUid?: string;
-  loserUid?: string;
   wonAt?: number;
-  hidden?: boolean; // by reports or an admin: shown nowhere, counts for nothing
-  deleted?: boolean; // by an admin, for good; the lines are gone
-  cleared?: boolean; // restored by an admin: reports no longer hide it
+  hidden?: boolean;
+  deleted?: boolean;
+  cleared?: boolean;
 }
-/** Who won, says one citizen. */
+/** Who won an argument, says one citizen. */
 export interface VerdictDoc {
   _id: string; // `${fightId}:${uid}`
   fightId: string;
@@ -76,10 +112,10 @@ export interface VerdictDoc {
   pick: Seat;
   at: number;
 }
-/** One citizen's reaction to an argument; a new one replaces it. */
+/** One citizen's reaction to a comeback or an argument; a new one replaces it. */
 export interface ReactionDoc {
-  _id: string; // `${fightId}:${uid}`
-  fightId: string;
+  _id: string; // `${item}:${uid}`
+  item: string;
   uid: string;
   emoji: Reaction;
   at: number;
@@ -89,7 +125,7 @@ export interface BlockDoc {
   _id: string; // both uids, sorted
   uids: string[];
 }
-export type ReportKind = "fight" | "today"; // today = the law in force, by day
+export type ReportKind = "comeback" | "fight" | "today"; // today = the law in force, by day
 export interface ReportDoc {
   _id: string; // `${kind}:${item}:${uid}`
   kind: ReportKind;
@@ -102,6 +138,7 @@ export interface ReportDoc {
 export interface LawDoc {
   _id: string; // day
   text?: string; // missing on the oldest laws; those are ignored
+  defence?: string; // the line rebels have to beat
   by: string;
   uid?: string; // missing on laws from before daily votes; those have reignId
   reignId?: string;
@@ -127,6 +164,7 @@ export interface ThroneDoc {
   law: string;
   lawBy: string | null; // null = the palace
   lawUid: string | null;
+  defence?: string; // what the ruler says for their law
   flagged?: boolean; // reported by enough people for an admin to look at
   cleared?: boolean; // an admin has looked and it stays
   last?: {
@@ -136,7 +174,7 @@ export interface ThroneDoc {
     ruler: string;
     nextUid: string | null;
     next: string;
-    wins?: number; // arguments the next ruler had won; missing = drawn at random
+    funniest?: boolean; // the next ruler wrote the best comeback; missing = drawn at random
     // revolt, asleep: the ruler lost the throne. drawn: it was empty and someone got it.
     // held: the ruler survived a vote. few: only for lack of votes. safe: was not at stake.
     end: "revolt" | "asleep" | "drawn" | "held" | "few" | "safe";
@@ -145,7 +183,7 @@ export interface ThroneDoc {
 export interface StatDoc {
   _id: string; // `${day}:${kind}:${who}`
   day: string;
-  kind: "visit" | "vote" | "argue" | "judge" | "share" | "post"; // post: from the meme days
+  kind: "visit" | "vote" | "write" | "argue" | "judge" | "share" | "post"; // post: from the meme days
   who: string;
 }
 export interface RateDoc { _id: string; hits: { t: number; n: string }[] }
@@ -155,6 +193,9 @@ const collections = (db: Db) => ({
   memes: db.collection<MemeDoc>("g_memes"),
   images: db.collection<ImageDoc>("g_images"),
   upvotes: db.collection<{ memeId: string }>("g_votes"),
+  comebacks: db.collection<ComebackDoc>("g_comebacks"),
+  duels: db.collection<DuelDoc>("g_duels"),
+  picks: db.collection<PickDoc>("g_picks"),
   fights: db.collection<FightDoc>("g_fights"),
   verdicts: db.collection<VerdictDoc>("g_verdicts"),
   reactions: db.collection<ReactionDoc>("g_reactions"),
@@ -177,14 +218,23 @@ export async function gameDb() {
     const indexes = Promise.all([
       c.ballots.createIndex({ day: 1, ip: 1, slot: 1 }, { unique: true }),
       c.ballots.createIndex({ day: 1, side: 1 }),
-      c.fights.createIndex({ day: 1, status: 1, topic: 1 }),
+      c.players.createIndex({ seen: 1 }),
+      // One comeback per law and citizen. The jester has several.
+      c.comebacks.createIndex({ day: 1, law: 1, uid: 1 }, { unique: true, partialFilterExpression: { uid: { $type: "string" } } }),
+      c.comebacks.createIndex({ day: 1, n: 1, at: -1 }),
+      c.comebacks.createIndex({ uid: 1, at: -1 }),
+      c.duels.createIndex({ day: 1, judged: -1 }),
+      c.picks.createIndex({ duel: 1, ip: 1, slot: 1 }, { unique: true }),
+      c.picks.createIndex({ uid: 1, at: -1 }),
+      c.picks.createIndex({ winner: 1, at: 1 }),
+      c.picks.createIndex({ loser: 1, at: 1 }),
+      c.fights.createIndex({ day: 1, status: 1 }),
       c.fights.createIndex({ status: 1, last: 1 }),
       c.fights.createIndex({ a: 1, touched: -1 }),
       c.fights.createIndex({ b: 1, touched: -1 }),
-      c.fights.createIndex({ winnerUid: 1 }, { sparse: true }),
       c.verdicts.createIndex({ fightId: 1, ip: 1, slot: 1 }, { unique: true }),
       c.verdicts.createIndex({ uid: 1, at: -1 }),
-      c.reactions.createIndex({ fightId: 1, at: 1 }),
+      c.reactions.createIndex({ item: 1, at: 1 }),
       c.blocks.createIndex({ uids: 1 }),
       c.reports.createIndex({ kind: 1, item: 1, ip: 1 }),
       c.reports.createIndex({ uid: 1, at: -1 }),

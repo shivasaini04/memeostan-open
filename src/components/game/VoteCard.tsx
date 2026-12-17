@@ -16,12 +16,11 @@ function countdown(ms: number) {
 
 /** What can happen when voting ends. One text for everyone, whichever side they lean to. */
 function Stakes({ me, ruler }: GameState) {
-  const prize = "Then argue with someone from the other side. Win, and you rise to the throne.";
-  if (!ruler) return <p><strong>The throne is empty.</strong> {prize}</p>;
+  if (!ruler) return <p><strong>The throne is empty.</strong> Today’s funniest comeback takes it.</p>;
   if (me?.isRuler) return <p>You did not make this law, so nobody can vote you out today.</p>;
-  if (ruler.atStake) return <p><strong>If rebels win today, {ruler.name} is out.</strong> {prize}</p>;
+  if (ruler.atStake) return <p><strong>If rebels win today, {ruler.name} is out</strong> and the funniest rebel rules.</p>;
   if (ruler.mustWrite) {
-    return <p>{ruler.name} did not make this law, so only falls without one for tomorrow. {prize}</p>;
+    return <p>{ruler.name} did not make this law, so only falls without one for tomorrow. Then the funniest citizen rules.</p>;
   }
   return <p>{ruler.name} did not make this law and is safe today.</p>;
 }
@@ -36,8 +35,8 @@ function Next({ law, me, ruler, nextLawAt }: GameState) {
   return (
     <p>
       {ruler?.atStake
-        ? `If rebels win, ${ruler.name} is out, and the rebel who won the most arguments rules.`
-        : ruler ? `If ${ruler.name} falls asleep, whoever won the most arguments rules.` : "Whoever wins the most arguments rules."}{" "}
+        ? `If rebels win, ${ruler.name} is out, and the funniest rebel rules.`
+        : ruler ? `If ${ruler.name} falls asleep, the funniest citizen rules.` : "The funniest citizen takes the empty throne."}{" "}
       {back} to see who rules.
     </p>
   );

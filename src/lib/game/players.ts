@@ -17,20 +17,36 @@ const randomName = () =>
 /** The citizen behind a cookie, named and stored on their first action. */
 export async function ensurePlayer(uid: string): Promise<PlayerDoc> {
   const { players } = await gameDb();
+  const known = await players.findOne({ _id: uid });
+  if (known) return known;
   const player = await players.findOneAndUpdate(
     { _id: uid },
-    { $setOnInsert: { name: randomName(), createdAt: now() } },
+    { $setOnInsert: { name: randomName(), face: await newFace(), createdAt: now() } },
     { upsert: true, returnDocument: "after" },
   );
   return player!;
 }
 
+/** A face that the ruler and the latest writers do not have: those are the first a newcomer meets. */
+async function newFace(): Promise<string> {
+  const { throne, comebacks } = await gameDb();
+  const [d, latest] = await Promise.all([
+    throne.findOne({}, { sort: { _id: -1 } }),
+    comebacks.find({ uid: { $type: "string" } }).sort({ at: -1 }).limit(8).toArray(),
+  ]);
+  const uids = [d?.rulerUid, d?.lawUid, ...latest.map((c) => c.uid)].filter((u) => typeof u === "string");
+  const who = await people(uids);
+  const taken = new Set(uids.map((u) => who(u).face));
+  const free = FACES.filter((f) => !taken.has(f));
+  return free[randomInt(free.length)];
+}
+
 /** Current names and faces, so a change shows everywhere at once. */
-export async function people(uids: (string | null | undefined)[]): Promise<(uid: string, stored?: string) => { name: string; face: string; seen: number }> {
+export async function people(uids: (string | null | undefined)[]): Promise<(uid: string, stored?: string) => { name: string; face: string }> {
   const { players } = await gameDb();
   const docs = await players.find({ _id: { $in: [...new Set(uids)].filter((u) => typeof u === "string") } }).toArray();
   const known = new Map(docs.map((p) => [p._id, p]));
-  return (uid, stored = "A citizen") => ({ name: known.get(uid)?.name ?? stored, face: faceOf(uid, known.get(uid)?.face), seen: known.get(uid)?.seen ?? 0 });
+  return (uid, stored = "A citizen") => ({ name: known.get(uid)?.name ?? stored, face: faceOf(uid, known.get(uid)?.face) });
 }
 
 /** Their screen is on. Stored at most every few seconds. */
@@ -50,16 +66,18 @@ export async function changeMe(uid: string, ip: string, change: { face?: unknown
 }
 
 export async function recordOf(uid: string | null): Promise<CitizenRecord> {
-  const { players, fights, throne } = await gameDb();
+  const { players, comebacks, throne } = await gameDb();
   const player = uid ? await players.findOne({ _id: uid }) : null;
   if (!uid || !player) return { days: 0, wins: 0, reigns: 0 };
   const [wins, reigns] = await Promise.all([
-    fights.countDocuments({ winnerUid: uid, hidden: { $ne: true } }),
+    comebacks
+      .aggregate<{ wins: number }>([{ $match: { uid, hidden: { $ne: true } } }, { $group: { _id: null, wins: { $sum: { $add: ["$won", "$jesterWon"] } } } }])
+      .toArray(),
     throne.distinct("since", { rulerUid: uid }),
   ]);
   return {
     days: (startOf(dayOf(now())) - startOf(dayOf(player.createdAt))) / DAY_MS + 1,
-    wins,
+    wins: wins[0]?.wins ?? 0,
     reigns: reigns.length,
   };
 }

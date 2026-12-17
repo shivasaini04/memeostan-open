@@ -1,35 +1,55 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { FightView, Seat } from "@/lib/game/types";
+import type { Card, Seat } from "@/lib/game/types";
 import { api } from "./client";
-import JudgeCard from "./JudgeCard";
+import DuelCard from "./DuelCard";
+import FightCard from "./FightCard";
 import { useSaver } from "./useSaver";
 
 const LOW = 3; // fetch more when this few cards are left
 
-/** Arguments of others, one card at a time. `fresh` are those that just ended. */
-export default function Judge({ fresh, onPick }: { fresh: FightView[]; onPick: () => void }) {
-  const [cards, setCards] = useState<FightView[]>([]);
+type Props = {
+  fresh: number; // changes when something new is at the front of the queue
+  onJudged: () => void;
+  onNext: () => void;
+  end: React.ReactNode; // what to do when everything is judged
+};
+
+/** What others said, one card at a time. */
+export default function Judge({ fresh, onJudged, onNext, end: atEnd }: Props) {
+  const [cards, setCards] = useState<Card[]>([]);
   const [end, setEnd] = useState(false);
   const [failed, setFailed] = useState(false);
   const [judged, setJudged] = useState(0);
-  const seen = useRef(new Set<string>());
+  const held = useRef<Card[]>([]);
+  const done = useRef<string[]>([]);
   const loading = useRef(false);
+  useEffect(() => {
+    held.current = cards;
+  });
 
-  const change = useCallback((id: string, to: Partial<FightView>) => {
-    setCards((all) => all.map((f) => (f.id === id ? { ...f, ...to } : f)));
+  const change = useCallback((id: string, to: Partial<Card>) => {
+    setCards((all) => all.map((c) => (c.id === id ? ({ ...c, ...to } as Card) : c)));
   }, []);
-  const { save, note } = useSaver(useCallback(({ id, score }: FightView) => change(id, { score }), [change]));
+  const { save, note } = useSaver(useCallback((card: Card) => {
+    // Only what the verdict brought: the viewer may have reacted in the meantime.
+    const { reaction: _, ...told } = card;
+    change(card.id, told);
+  }, [change]));
 
-  const load = useCallback(async () => {
+  /** Adds cards, or with `renew` replaces all but the one on the screen. */
+  const load = useCallback(async (renew: boolean) => {
     if (loading.current) return;
     loading.current = true;
+    const keep = renew ? held.current.slice(0, 1) : held.current;
     try {
-      const { fights } = await api<{ fights: FightView[] }>(`/api/game/stack?skip=${[...seen.current].slice(-50).join(",")}`);
-      const more = fights.filter((f) => !seen.current.has(f.id));
-      more.forEach((f) => seen.current.add(f.id));
-      setCards((all) => [...all, ...more]);
+      const skip = [...keep.map((c) => c.id), ...done.current.slice(-8)];
+      const { cards: more } = await api<{ cards: Card[] }>(`/api/game/stack?skip=${skip.join(",")}`);
+      setCards((all) => {
+        const stay = renew ? all.slice(0, 1) : all;
+        return [...stay, ...more.filter((c) => !done.current.includes(c.id) && !stay.some((x) => x.id === c.id))];
+      });
       setEnd(!more.length);
       setFailed(false);
     } catch {
@@ -40,22 +60,17 @@ export default function Judge({ fresh, onPick }: { fresh: FightView[]; onPick: (
   }, []);
 
   useEffect(() => {
-    if (cards.length <= LOW && !end && !failed) void load();
+    if (cards.length <= LOW && !end && !failed) void load(false);
   }, [cards.length, end, failed, load]);
+  useEffect(() => {
+    if (fresh) void load(true);
+  }, [fresh, load]);
   // At the end, or after a failed load, look again now and then.
   useEffect(() => {
     if (!end && !failed) return;
-    const again = setInterval(() => document.visibilityState === "visible" && void load(), failed ? 4000 : 30_000);
+    const again = setInterval(() => document.visibilityState === "visible" && void load(false), failed ? 4000 : 30_000);
     return () => clearInterval(again);
   }, [end, failed, load]);
-
-  // Two people wait for this verdict: it comes right after the card on the screen.
-  useEffect(() => {
-    const more = fresh.filter((f) => !seen.current.has(f.id));
-    if (!more.length) return;
-    more.forEach((f) => seen.current.add(f.id));
-    setCards(([first, ...rest]) => (first ? [first, ...more, ...rest] : more));
-  }, [fresh]);
 
   const section = useRef<HTMLElement>(null);
   const card = cards[0];
@@ -64,30 +79,36 @@ export default function Judge({ fresh, onPick }: { fresh: FightView[]; onPick: (
     if (current && judged) section.current?.scrollIntoView({ block: "start" });
   }, [current, judged]);
 
-  function judge(pick: Seat) {
-    save(card.id, pick);
-    change(card.id, { pick });
+  function pick(seat: Seat) {
+    done.current.push(card.id);
+    save(card.id, seat);
+    change(card.id, { pick: seat });
+    onJudged();
   }
   function next() {
     setJudged((n) => n + 1);
     setCards((all) => all.slice(1));
+    onNext();
+  }
+  function reported() {
+    done.current.push(card.id);
+    next();
   }
 
+  const common = { focus: judged > 0, onPick: pick, onNext: next, onReported: reported };
   return (
-    <section ref={section} className="column stack" aria-label="Arguments to judge">
-      {card ? (
-        <JudgeCard key={card.id} fight={card} anywhere focus={judged > 0} onPick={judge} onNext={next} onReported={next} onChange={(to) => change(card.id, to)} />
+    <section ref={section} className="column stack" aria-label="Judge">
+      {card?.kind === "duel" ? (
+        <DuelCard key={card.id} duel={card} anywhere {...common} onChange={(to) => change(card.id, to)} />
+      ) : card ? (
+        <FightCard key={card.id} fight={card} {...common} onChange={(to) => change(card.id, to)} />
       ) : failed ? (
-        <div className="card"><p role="alert">The next argument did not load. Trying again…</p></div>
+        <div className="card"><p role="alert">The next comebacks did not load. Trying again…</p></div>
       ) : end ? (
-        <div className="card">
-          <p role="status"><strong>You have judged every argument.</strong> New ones appear here as they end.</p>
-          <button className="next" onClick={onPick}>Pick a fight</button>
-        </div>
+        atEnd
       ) : (
-        <div className="card"><p role="status">Fetching arguments…</p></div>
+        <div className="card"><p role="status">Fetching comebacks…</p></div>
       )}
-      {card && <button className="slim purple" onClick={onPick}><strong>Pick another fight</strong></button>}
       {note && <p className="note" role="status">{note}</p>}
     </section>
   );

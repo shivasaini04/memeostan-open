@@ -48,7 +48,7 @@ export default function CitizenSheet({ me, onState, onClose }: Props) {
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       <dl className="record">
-        {([["Days here", record?.days], ["Arguments won", record?.wins], ["Times you ruled", record?.reigns]] as const).map(([label, n]) => (
+        {([["Days here", record?.days], ["Duels won", record?.wins], ["Times you ruled", record?.reigns]] as const).map(([label, n]) => (
           <div key={label}><dd>{n ?? "–"}</dd><dt>{label}</dt></div>
         ))}
       </dl>

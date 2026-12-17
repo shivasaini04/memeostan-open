@@ -3,33 +3,41 @@ import Link from "next/link";
 
 export const metadata: Metadata = {
   title: "How to play Memeostan",
-  description: "Pick a side, argue with a stranger, win the throne. The rules in one minute.",
+  description: "Pick a side, beat one line, win the throne. The rules in one minute.",
 };
 
 const RULES: [string, string[]][] = [
   ["The game", [
     "Pick a side on today’s silly law: obey or rebel. One tap, and your vote is final. Nobody checks if you obey.",
-    "Argue with someone who picked the other side, three lines each. If they are away, they can answer later the same day, and a notice brings you back.",
-    "The country decides who won. While you wait, judge other people’s arguments: read, then tap the winner.",
-    "Want more? Pick another fight. There are five side topics a day, and you choose your side on each.",
+    "The other side has one line. Beat it with one comeback of up to 100 characters. Everybody on your side gets the same line that day, so it is a fair fight.",
+    "Then judge: two comebacks to the same line, and you tap the funnier one. Only then you see who wrote them.",
+    "Judge 3, and your own latest comeback goes to the front of the queue for everybody else.",
+    "There are five side laws a day as well. One comeback for each.",
   ]],
-  ["Win an argument", [
-    "It ends after three lines each, or after 30 minutes of silence if both of you have spoken. Then at least 3 judges and a majority decide.",
-    "“You win this one” gives the other the win at once. You can also just leave: then nobody wins.",
-    "Wins count for the day, one for each person you beat. 1 win makes you a Troublemaker, 2 an Orator, 4 a Minister. The rebel with the most is heir to the throne.",
+  ["Get funnier", [
+    "Every duel your comeback wins is a point today. Against the palace jester it is half a point.",
+    "3 points make you a Troublemaker, 10 an Orator, 25 a Minister.",
+    "After 5 verdicts your best comeback is ranked. 9 wins out of 10 rank above 3 out of 3, because they prove more.",
   ]],
   ["Win the throne", [
-    "If more people rebel than obey, the ruler is out. A tie, or fewer than 3 votes, and the ruler stays.",
-    "Then the rebel who won the most arguments that day rules. On a tie, the one with the larger share of the judges, then whoever got there first.",
-    "The ruler writes tomorrow’s law every day. No law, and they fall asleep and lose the throne. Then the best arguer of all voters takes it, rebel or not. The same goes for an empty throne.",
-    "If none of them won an argument, a random voter rules. A new ruler starts under a law from the palace, so nobody can vote them out on the first day.",
+    "If more people rebel than obey, the ruler is out and the funniest rebel rules. A tie, or fewer than 3 votes, and the ruler stays.",
+    "The ruler writes tomorrow’s law every day, with a line to defend it if they like. No law, and they fall asleep and lose the throne. Then the funniest of all voters takes it, rebel or not. The same goes for an empty throne.",
+    "If nobody has a ranked comeback, a random voter rules. A new ruler starts under a law from the palace, so nobody can vote them out on the first day.",
+  ]],
+  ["Who is the palace jester?", [
+    "The jester is not a person. The jokes were written by the makers of the game, so that there is always something to judge, also when few people are here.",
+    "When you have judged, the name “Palace jester” is always on them. The jester is never ranked, never votes and never rules, and stays out once 6 citizens have answered a line.",
+    "The palace also writes the laws and the lines when no citizen did. Everyone else you meet is a real visitor.",
+  ]],
+  ["Argue live", [
+    "Sometimes a citizen from the other side is here at the same moment. If you both like, you argue for three lines each, and others judge it. It brings no points, only honour.",
+    "If nobody writes for 60 seconds, it ends. “I give up, you win” ends it at once.",
   ]],
   ["Be nice, be silly", [
     "Everything you write is public, next to your Memeostan name. There are no private messages.",
     "No politics, religion, real people or groups. No slurs, links, handles or phone numbers.",
-    "Don’t want to meet someone again? Tap “Don’t match me with them”.",
+    "Don’t want to meet someone again? Tap “Don’t match me with them” after an argument.",
     "See something bad? Tap Report. What 3 different people report is hidden.",
-    "Everyone you meet is a real visitor. There are no bots.",
   ]],
   ["Good to know", [
     "The day ends at 00:00 UTC, which is 5:30 AM in India. Come back after that to see who rules.",

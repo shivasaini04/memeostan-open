@@ -5,7 +5,7 @@
 import { gameDb, isDuplicate, type BallotDoc, type ThroneDoc } from "./db";
 import { palaceLaw } from "./laws";
 import { ensurePlayer } from "./players";
-import { leader, ranking } from "./standings";
+import { leader, standings } from "./standings";
 import { DAY_MS, dayAfter, dayOf, now, startOf } from "./time";
 
 /** Below this many votes in a day, the ruler stays whatever the split. */
@@ -63,17 +63,17 @@ async function close(d: ThroneDoc, current: string): Promise<ThroneDoc> {
       rulerUid: d.rulerUid,
       rulerName: d.rulerName,
       since: d.since,
-      ...(written?.text ? { law: written.text, lawBy: d.rulerName, lawUid: d.rulerUid } : palace(day)),
+      ...(written?.text ? { law: written.text, lawBy: d.rulerName, lawUid: d.rulerUid, ...(written.defence ? { defence: written.defence } : {}) } : palace(day)),
       last: { ...last, nextUid: d.rulerUid, next: d.rulerName },
     };
   }
 
-  // The throne is free. After a revolt it goes to the rebel who won the most arguments,
-  // otherwise to the voter who did; without one a random voter rules. They start under a
+  // The throne is free. After a revolt it goes to the funniest rebel, otherwise to the
+  // funniest voter; if nobody has enough verdicts, a random voter rules. They start under a
   // palace law, so nobody can vote them out on the first day. A fallen ruler's law for
   // tomorrow falls with them.
   const since = startOf(day);
-  const best = await leader(d, end !== "revolt", await ranking(d._id));
+  const best = leader(d, (await standings(d)).ranked, end !== "revolt");
   let nextUid = best?.uid ?? null;
   if (!best) {
     const [drawn] = await ballots
@@ -91,7 +91,7 @@ async function close(d: ThroneDoc, current: string): Promise<ThroneDoc> {
     rulerName: next,
     since,
     ...palace(day),
-    last: { ...last, nextUid, next, ...(best ? { wins: best.wins } : {}) },
+    last: { ...last, nextUid, next, ...(best ? { funniest: true } : {}) },
   };
 }
 

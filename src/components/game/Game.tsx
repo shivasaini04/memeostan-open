@@ -2,30 +2,30 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { STATE_POLL_MS } from "@/lib/game/timing";
-import type { FightView, GameState, NewsItem, Side } from "@/lib/game/types";
-import { api } from "./client";
+import { HELP, type FightView, type GameState, type Live, type NewsItem, type Side } from "@/lib/game/types";
+import Choose from "./Choose";
+import { api, buzz, post } from "./client";
 import CrownCard from "./CrownCard";
 import CitizenSheet from "./CitizenSheet";
 import Face from "./Face";
 import Fight from "./Fight";
 import Judge from "./Judge";
-import Mine from "./Mine";
+import { Asked, Offer } from "./LiveOffer";
 import Notices from "./Notices";
-import Pick from "./Pick";
 import RulerCard from "./RulerCard";
-import Start from "./Start";
+import TheEnd from "./TheEnd";
 import { useNews } from "./useNews";
 import VoteCard from "./VoteCard";
+import Write from "./Write";
+import Yours, { ownOf, Queue } from "./Yours";
 
 /** The one thing in the middle of the screen, once the viewer has voted. */
-type View = { at: "start"; topic: string; law?: string; side: Side } | { at: "fight"; id: string } | { at: "judge" } | { at: "pick" };
+type View = { at: "write"; law: string; side: Side } | { at: "fight" } | { at: "judge" } | { at: "choose" };
 
-/** On arrival: answer whoever waits for it, else take a side on today's law, else judge. */
-function firstView({ fights, me, law }: GameState): View {
-  const turn = fights.find((f) => f.status === "open" && f.turn === f.mine);
-  if (turn) return { at: "fight", id: turn.id };
-  if (!fights.length && (me?.vote || law.mine)) return { at: "start", topic: "law", side: me?.vote ?? "obey" };
-  return { at: "judge" };
+/** On arrival: the live argument they are in, else today's line if they have not answered it, else judging. */
+function firstView({ fight, me, laws }: GameState): View {
+  if (fight) return { at: "fight" };
+  return laws[0].mine ? { at: "judge" } : { at: "write", law: laws[0].id, side: me?.vote ?? "obey" };
 }
 
 export default function Game({ initial }: { initial: GameState | null }) {
@@ -50,7 +50,7 @@ export default function Game({ initial }: { initial: GameState | null }) {
 
   const voted = (next: GameState) => {
     commit(next);
-    go({ at: "start", topic: "law", side: next.me!.vote! });
+    go({ at: "write", law: next.laws[0].id, side: next.me!.vote! });
   };
 
   const refresh = useCallback(async () => {
@@ -84,42 +84,48 @@ export default function Game({ initial }: { initial: GameState | null }) {
     if (playing) setChosen((was) => (was?.day === day ? was : { day, view: firstView(latest.current!) }));
   }, [playing, day]);
 
-  const seen = useRef(new Map<string, FightView>()); // as they were last on the screen
-  /** An argument as it is now; an answer that was overtaken by a newer one is dropped. */
-  const onFight = useCallback((fight: FightView) => {
-    writes.current++;
-    seen.current.set(fight.id, fight);
-    const was = latest.current?.fights.find((f) => f.id === fight.id);
-    if (fight.status === "over" && was && was.status !== "over") void refresh(); // it may have brought a title
-    setState((was) => {
-      if (!was) return was;
-      const before = was.fights.find((f) => f.id === fight.id);
-      if (before && before.v > fight.v) return was;
-      return { ...was, fights: before ? was.fights.map((f) => (f === before ? fight : f)) : [fight, ...was.fights] };
-    });
-  }, [refresh]);
-
-  /** Today's arguments open here, older ones on their own page. */
-  const open = ({ fight, kind }: NewsItem) => {
-    if (playing && state.fights.some((f) => f.id === fight)) go({ at: "fight", id: fight });
-    else if (kind !== "left") window.location.assign(`/a/${fight}`);
-  };
+  const [fight, setFight] = useState<FightView | null>(initial?.fight ?? null);
+  /** The argument as it is now; an answer that was overtaken by a newer one is dropped. */
+  const onFight = useCallback((next: FightView) => {
+    setFight((was) => (was && was.id === next.id && was.v > next.v ? was : next));
+  }, []);
+  const startFight = useCallback((next: FightView) => {
+    onFight(next);
+    setLive(null);
+    setChosen({ day: latest.current?.law.day ?? "", view: { at: "fight" } });
+    buzz([30, 50, 30]);
+    window.scrollTo({ top: 0 });
+  }, [onFight]);
 
   const [notices, setNotices] = useState<NewsItem[]>([]);
-  const [fresh, setFresh] = useState<FightView[]>([]);
+  const [fresh, setFresh] = useState(0);
+  const [live, setLive] = useState<Live | null>(null);
   useNews(!!state?.me, initial?.now ?? 0, (news) => {
-    if (news.fresh.length) setFresh(news.fresh);
+    if (news.fresh) setFresh((n) => n + 1);
+    if (news.live?.kind === "open" && view && view.at !== "fight") {
+      void post<{ fight: FightView }>("/api/game/live", { id: news.live.id }).then((r) => startFight(r.fight)).catch(() => {});
+    } else setLive(news.live);
     if (!news.items.length) return;
-    // What happens in the argument on the screen is seen there.
-    const here = view?.at === "fight" ? view.id : "";
-    const known = ({ fight, kind, text }: NewsItem) => {
-      if (kind === "reaction" || kind === "result") return false;
-      const last = seen.current.get(fight);
-      return fight === here || (kind === "answer" ? !!last?.lines.some((l) => l.text === text) : last?.status === "over");
-    };
-    setNotices((all) => [...all, ...news.items.filter((item) => !known(item))]);
+    setNotices((all) => [...all, ...news.items]);
     void refresh();
   });
+
+  /** Counts a verdict for the viewer's own latest comeback at once; the server does the same. */
+  const promoted = useRef(false);
+  const onJudged = () => {
+    const own = ownOf(latest.current!.laws).find((c) => c.helped < HELP);
+    if (!own) return;
+    if (own.helped + 1 === HELP) promoted.current = true;
+    writes.current++;
+    setState((was) => was && { ...was, laws: was.laws.map((l) => (l.mine?.id === own.id ? { ...l, mine: { ...l.mine, helped: l.mine.helped + 1 } } : l)) });
+  };
+  const unanswered = (state?.laws ?? []).filter((l) => !l.mine); // lines the viewer has not answered
+  const choose = () => (unanswered[0]?.id === "law" ? go({ at: "write", law: "law", side: state!.me?.vote ?? "obey" }) : go({ at: "choose" }));
+  const onNext = () => {
+    if (!promoted.current) return;
+    promoted.current = false;
+    if (unanswered.length) choose();
+  };
 
   useEffect(() => {
     const poll = () => {
@@ -148,9 +154,10 @@ export default function Game({ initial }: { initial: GameState | null }) {
   }, [due, refresh]);
 
   const me = state?.me;
-  const main = view?.at === "start" && view.topic === "law";
+  const main = view?.at === "write" && view.law === "law";
+  const writing = view?.at === "write" ? state?.laws.find((l) => l.id === view.law) : undefined;
 
-  // First the law, then who argues about it; after that it makes room and goes below.
+  // First the law, then the line to beat; after that it makes room and goes below.
   const atTop = !view || main;
   const vote = state && <VoteCard key="vote" state={state} now={now} reveal={main} onState={voted} />;
 
@@ -190,39 +197,55 @@ export default function Game({ initial }: { initial: GameState | null }) {
               )
             )}
             {atTop && vote}
-            {view?.at === "start" && (
+            {view?.at === "write" && writing && (
               <>
-                {!main && <p className="topic side-topic">{view.law} <strong className={`side ${view.side}`}>You {view.side}.</strong></p>}
-                <Start
-                  key={`${view.topic} ${view.side}`}
-                  topic={view.topic}
+                {!main && <p className="topic">{writing.law} <strong className={`side ${view.side}`}>You {view.side}.</strong></p>}
+                <Write
+                  key={`${writing.id} ${view.side}`}
+                  law={writing}
                   side={view.side}
-                  onFight={(fight) => {
-                    onFight(fight);
-                    go({ at: "fight", id: fight.id });
+                  day={day}
+                  onState={(next) => {
+                    commit(next);
+                    go({ at: "judge" });
                   }}
                 />
-                <button className="link" onClick={() => go({ at: "judge" })}>Not now. Judge other people’s arguments</button>
+                <button className="link" onClick={() => go({ at: "judge" })}>Not now. Judge what others said</button>
               </>
             )}
-            {view?.at === "fight" && (
-              <Fight key={view.id} id={view.id} fight={state.fights.find((f) => f.id === view.id)} onFight={onFight} onJudge={() => go({ at: "judge" })} onPick={() => go({ at: "pick" })} />
-            )}
-            {/* Stays when the viewer looks elsewhere: the next cards are ready, and verdicts still get saved. */}
-            {view && <div hidden={view.at !== "judge"}><Judge fresh={fresh} onPick={() => go({ at: "pick" })} /></div>}
-            {view?.at === "pick" && <Pick onStart={({ id, law }, side) => go({ at: "start", topic: id, law, side })} />}
-            {view && view.at !== "start" && (
+            {view?.at === "fight" && fight && <Fight fight={fight} now={now} onFight={onFight} onJudge={() => go({ at: "judge" })} />}
+            {view?.at === "choose" && unanswered.length > 0 && (
               <>
-                {view.at === "pick" && <button className="link" onClick={() => go({ at: "judge" })}>Judge other people’s arguments</button>}
-                <Mine state={state} except={view.at === "fight" ? view.id : undefined} onOpen={(id) => go({ at: "fight", id })} />
+                <Choose laws={unanswered} onSide={(law, side) => go({ at: "write", law: law.id, side })} />
+                <button className="link" onClick={() => go({ at: "judge" })}>Keep judging</button>
               </>
             )}
+            {view && (
+              // Stays when the viewer looks elsewhere: the next cards are ready, and verdicts still get saved.
+              <div className="column judging" hidden={view.at !== "judge"}>
+                <Queue {...state} />
+                <Judge
+                  fresh={fresh}
+                  onJudged={onJudged}
+                  onNext={onNext}
+                  end={<TheEnd state={state} onWrite={unanswered.length ? choose : null} />}
+                />
+                {unanswered.length > 0 && <button className="slim purple" onClick={choose}><strong>{unanswered[0].id === "law" ? "Write your comeback" : "Beat another line"}</strong></button>}
+              </div>
+            )}
+            {view && view.at !== "fight" && <Offer live={live} onOpen={startFight} />}
+            {view && view.at !== "fight" && view.at !== "write" && <Yours {...state} />}
             {!atTop && vote}
             {(!view || view.at === "judge") && <RulerCard {...state} />}
           </>
         )}
       </main>
-      <Notices waiting={notices} onTake={(taken) => setNotices((all) => all.filter((n) => !taken.includes(n)))} onOpen={open} />
+      {view && view.at !== "fight" && <Asked live={live} onOpen={startFight} />}
+      <Notices
+        waiting={notices}
+        onTake={(taken) => setNotices((all) => all.filter((n) => !taken.includes(n)))}
+        onOpen={() => document.querySelector(".yours")?.scrollIntoView({ block: "center" })}
+      />
       {showMe && me && <CitizenSheet me={me} onState={commit} onClose={() => setShowMe(false)} />}
     </>
   );

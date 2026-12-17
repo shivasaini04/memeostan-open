@@ -16,6 +16,6 @@ export default async function Image() {
     return lawImage("TODAY’S LAW IN MEMEOSTAN", law.text, Math.max(0, Math.min(300, Math.floor((nextLawAt - now) / 1000))));
   } catch (err) {
     console.error("home preview: could not read state:", err);
-    return lawImage("MEMEOSTAN", "Argue with a stranger about a silly law.", 60);
+    return lawImage("MEMEOSTAN", "One silly law. One comeback. Who is funnier?", 60);
   }
 }

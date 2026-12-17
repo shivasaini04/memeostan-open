@@ -19,9 +19,10 @@ export interface DayStats {
   visitors: number; // distinct hashed IPs that loaded the game
   voters: number;
   returningVoters: number; // voters who had also voted on an earlier day
-  arguers: number; // citizens who wrote at least one line
-  judges: number; // citizens who judged at least one argument
-  shares: number; // share button presses, once per IP for each argument
+  writers: number; // citizens who wrote a comeback
+  judges: number;
+  arguers: number; // citizens who wrote in a live argument
+  shares: number; // share button presses, once per IP for each duel
 }
 
 /** The last 14 UTC days, newest first. */
@@ -40,8 +41,9 @@ export async function dailyStats(): Promise<DayStats[]> {
       visitors: of("visit").length,
       voters: of("vote").length,
       returningVoters: of("vote").filter((v) => firstVote.get(v.who)! < day).length,
-      arguers: of("argue").length,
+      writers: of("write").length,
       judges: of("judge").length,
+      arguers: of("argue").length,
       shares: of("share").length,
     };
   });

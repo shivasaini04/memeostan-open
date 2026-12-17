@@ -1,12 +1,12 @@
-// Writes around the day's law. Arguments are in fights.ts, judging.ts and reports.ts.
+// Writes around the day's law. Comebacks are in comebacks.ts, the rest in judging.ts, fights.ts and reports.ts.
 
 import { cast } from "./cast";
 import { gameDb, isDuplicate } from "./db";
 import { GameError } from "./errors";
 import { ensurePlayer } from "./players";
-import { checkSide } from "./fights";
-import { getFight } from "./judging";
-import { checkLaw } from "./laws";
+import { getDuel, write } from "./comebacks";
+import { checkLaw, checkLine, COMEBACK_MAX } from "./laws";
+import { checkSide } from "./lines";
 import { record } from "./stats";
 import { getState } from "./store";
 import { enthrone, today } from "./throne";
@@ -29,17 +29,23 @@ export async function vote(uid: string, ip: string, input: unknown) {
   return { state: await getState(uid) };
 }
 
-/** The ruler's law for tomorrow, once a day. */
-export async function writeLaw(uid: string, input: unknown) {
+export async function comeback(uid: string, ip: string, law: unknown, side: unknown, text: unknown) {
+  await write(uid, ip, law, side, text);
+  return { state: await getState(uid) };
+}
+
+/** The ruler's law for tomorrow, once a day, with the line that rebels will have to beat if they like. */
+export async function writeLaw(uid: string, input: unknown, defenceInput?: unknown) {
   const { laws } = await gameDb();
   const { _id: day, rulerUid, rulerName } = await today();
   if (rulerUid !== uid) throw new GameError(403, "Only the ruler can make laws.");
   const text = checkLaw(input);
+  const defence = defenceInput === undefined || defenceInput === "" ? null : checkLine(defenceInput, COMEBACK_MAX);
   try {
     // May replace what a ruler dethroned earlier today had written.
     await laws.replaceOne(
       { _id: dayAfter(day), uid: { $ne: uid } },
-      { text, by: rulerName, uid, at: now() },
+      { text, ...(defence ? { defence } : {}), by: rulerName, uid, at: now() },
       { upsert: true },
     );
   } catch (err) {
@@ -49,9 +55,9 @@ export async function writeLaw(uid: string, input: unknown) {
   return { state: await getState(uid) };
 }
 
-/** A share of an argument, or of today's law when none is named. */
+/** A share of a duel, or of today's law when none is named. */
 export async function recordShare(ip: string, id: unknown) {
-  if (id !== undefined && !(await getFight(id, null))) throw new GameError(404, "That argument is gone.");
+  if (id !== undefined && !(await getDuel(id, null))) throw new GameError(404, "That comeback is gone.");
   await record("share", `${ip}:${id ?? "law"}`);
   return { ok: true };
 }
